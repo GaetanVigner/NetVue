@@ -1,0 +1,25 @@
+const ns = window.VueRouter
+
+export const NavigationFailureType = ns.NavigationFailureType
+export const RouterLink = ns.RouterLink
+export const RouterView = ns.RouterView
+export const START_LOCATION = ns.START_LOCATION
+export const createMemoryHistory = ns.createMemoryHistory
+export const createRouter = ns.createRouter
+export const createRouterMatcher = ns.createRouterMatcher
+export const createWebHashHistory = ns.createWebHashHistory
+export const createWebHistory = ns.createWebHistory
+export const isNavigationFailure = ns.isNavigationFailure
+export const loadRouteLocation = ns.loadRouteLocation
+export const matchedRouteKey = ns.matchedRouteKey
+export const onBeforeRouteLeave = ns.onBeforeRouteLeave
+export const onBeforeRouteUpdate = ns.onBeforeRouteUpdate
+export const parseQuery = ns.parseQuery
+export const routeLocationKey = ns.routeLocationKey
+export const routerKey = ns.routerKey
+export const routerViewLocationKey = ns.routerViewLocationKey
+export const stringifyQuery = ns.stringifyQuery
+export const useLink = ns.useLink
+export const useRoute = ns.useRoute
+export const useRouter = ns.useRouter
+export const viewDepthKey = ns.viewDepthKey

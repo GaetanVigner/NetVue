@@ -1,0 +1,9 @@
+import type { PluginHost } from '@netvue/plugin-sdk'
+
+// Loaded by the host app via `import(entryScript)` — see @netvue/client's
+// loader.ts. `host` gives this plugin controlled access to the host's
+// router and UI registries.
+export default function register(host: PluginHost): void {
+  // host.addRoute({ path: '/NetVuePlugin', name: 'netvueplugin', component: MyView })
+  // host.registerExtension('home-bottom', MyWidget)
+}

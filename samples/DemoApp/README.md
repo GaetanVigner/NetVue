@@ -1,0 +1,160 @@
+# NetVueTemplate.Demo
+
+> **This is the template repo's sample / smoke test** — a concrete, checked-in
+> instance of the `netvue-app` + `netvue-plugin` templates with two sample
+> plugins, kept here to manually verify the plugin system works and to see
+> its features without scaffolding anything yourself. There's no automated
+> sync with the templates — after changing `templates/App` or
+> `templates/Plugin`, reinstall and either re-apply the demo-specific edits
+> below to a fresh scaffold or diff this folder against one to see what
+> changed.
+>
+> **What to look at:**
+> - **A card per plugin** — the landing page (`HomeView.vue`) renders
+>   `<ExtensionPoint name="landing-cards">` in a Tailwind grid; `Weather` and
+>   `Calculator` each register their own `PrimeVue`-styled `Card` there via
+>   `host.registerExtension('landing-cards', ...)` — the exact same mechanism
+>   as any other extension point, just a different name/layout. This
+>   `landing-cards` point (and the Tailwind grid, and PrimeVue itself) is
+>   demo-local — the base `netvue-app` template doesn't predefine either.
+> - **Real front + server logic per module** — `WeatherCard.vue` /
+>   `CalculatorCard.vue` are ordinary front-end forms (PrimeVue `InputText`,
+>   `InputNumber`, `SelectButton`); both call their own plugin's backend via
+>   `fetch('/api/<plugin>/...')`. Both `PluginModule.cs` files implement
+>   `IAppModule.MapApi` — one `api.MapGet("subPath", ...)` per endpoint
+>   instead of a manual `if`/`switch`. `Weather` maps a single `current`
+>   endpoint returning a deterministic fake reading per city (no external
+>   API/key); `Calculator` maps one small endpoint per operator
+>   (`add`/`subtract`/`multiply`/`divide`) that does the actual arithmetic
+>   server-side — the card just displays whatever comes back. See "Plugin
+>   backend APIs" in the host app's README.
+> - **Startup progress bar** — `Weather` and `Calculator` each override
+>   `IAppModule.InitializeAsync` with an `await Task.Delay(...)` (2.5s and
+>   1.2s), standing in for whatever a real plugin might actually be slow at.
+>   The window opens immediately showing `@netvue/client`'s default
+>   loading screen, which visibly stalls while each plugin loads.
+> - **PrimeVue is pinned to the 4.x / `@primevue/themes` line deliberately** —
+>   PrimeVue 5 + `@primeuix/themes` requires registering for their new
+>   "PrimeUI" license (a Community tier exists, but it's an external signup a
+>   template shouldn't force on whoever scaffolds this). 4.x is the last
+>   MIT-licensed, no-signup line — verified the actual ESM modules imported
+>   here (`primevue/config`, `primevue/button`, ...) contain no license-check
+>   code at all.
+> - **Sharing PrimeVue components with plugins is demo-local, layered on top
+>   of the base framework mechanism** — `main.ts` passes `extraGlobals` to
+>   `createNetVueClient` and `vite.config.ts` passes `extraImports` to
+>   `netVue()`; each plugin's `vite.config.ts` passes a matching
+>   `extraExternal` to `netVuePlugin()`. Neither `extraGlobals`/`extraImports`
+>   nor `extraExternal` are PrimeVue-specific — they're the general
+>   extension points `@netvue/client`/`@netvue/plugin-sdk` expose for sharing
+>   *anything* beyond vue/vue-router across the shell/plugin boundary.
+>
+> To run: `dotnet build` the Client, then the App, then both plugin projects
+> (in that order — see "Running it" for why), then
+> `dotnet run --project NetVueTemplate.Demo.App --no-build`.
+
+A Photino.NET + Vue 3 desktop shell with a runtime plugin system: drop a built
+plugin folder into `plugins/`, restart the app, and its C# services, routes
+and UI show up — no changes to this solution required.
+
+## Projects
+
+- **NetVueTemplate.Demo.App** — the Photino host. `Program.cs` is a
+  one-liner calling `NetVueHost.Run(...)` (from the `NetVue.Host` NuGet
+  package), which scans `plugins/`, loads each plugin's C# module in its
+  own `AssemblyLoadContext`, publishes each plugin's built Vue bundle
+  under `wwwroot/plugins/<name>/`, and writes `wwwroot/manifest.json`
+  describing what was found.
+- **NetVueTemplate.Demo.Client** — the Vue shell. `main.ts` calls
+  `createNetVueClient(...)` (from the `@netvue/client` npm package), which
+  fetches `manifest.json` and dynamically `import()`s each plugin's entry
+  script, handing it a small `PluginHost` (`addRoute`, `registerExtension`,
+  `overrideComponent`, `getExtensions`) so the plugin can wire itself into
+  the router and UI.
+
+The plugin contracts (`IAppModule`, `ModuleRoute`, ...) and the framework
+plumbing above live in the `NetVue.Core`/`NetVue.Host` NuGet packages and
+`@netvue/client`/`@netvue/plugin-sdk` npm packages — this demo just
+references them, the same way a real `netvue-app` scaffold does. See
+`packages/dotnet/README.md` and `packages/js/README.md` in the
+NetVueTemplate repo for the one-time local-feed/`npm link` setup.
+
+## Running it
+
+```bash
+dotnet run --project NetVueTemplate.Demo.App
+```
+
+`NetVueTemplate.Demo.App.csproj` has a `ProjectReference` to `NetVueTemplate.Demo.Client.esproj`
+with `ReferenceOutputAssembly="false"` — there's no C# assembly to link
+against, this only tells MSBuild "build the Client first". That's what makes
+a single build/run of just `NetVueTemplate.Demo.App` (or hitting F5 on it in Visual
+Studio) always produce a fresh `wwwroot`, instead of needing to build the
+Client by hand first or landing on the placeholder `index.html`.
+
+For frontend hot-reload during development: set `IsDebugMode = true` on the
+`NetVueHostOptions` passed to `NetVueHost.Run` in
+`NetVueTemplate.Demo.App/Program.cs`, then run `npm run dev` inside
+`NetVueTemplate.Demo.Client` alongside `dotnet run --project
+NetVueTemplate.Demo.App`. (This part isn't automated — auto-detecting Debug
+config and expecting a Vite dev server to already be running would break
+plain `dotnet run` if you hadn't separately started one.)
+
+## Adding a plugin
+
+It **must** end up directly under `plugins/<name>/` — that's the one hard
+requirement, since that's exactly what `PluginPathResolver`/`PluginLoader`
+scan at runtime. From the CLI, from this solution's root:
+
+```bash
+dotnet new install ../NetVueTemplate/templates/Plugin   # once, if not already installed
+dotnet new netvue-plugin -n Billing -o plugins/Billing
+dotnet build plugins/Billing/Billing.csproj
+```
+
+No parameters needed — the plugin's `.csproj` references `NetVue.Core` by
+NuGet package id, the same way regardless of this app's name or exactly how
+deep the plugin sits, so there's nothing to keep in sync by hand. The
+template also has a post-action that runs `dotnet sln add` for you, dropping
+the new project into a `plugins` solution folder — you'll see it prompt for
+that automatically.
+
+From **Visual Studio**: right-click the `plugins` folder specifically in
+Solution Explorer (not the solution node) → **Add → New Project** → search
+"NetVue Plugin". Right-clicking `plugins` is what makes VS default the new
+project's location to that folder — adding it from the solution root instead
+will place it next to `NetVueTemplate.Demo.App`/`NetVueTemplate.Demo.Client`, where the host
+won't find it. If that happens, just move the project folder under `plugins/`
+and re-add it to the solution.
+
+Building the plugin project also builds its `client/` Vue bundle (via an
+MSBuild target that runs `npm install`/`npm run build`). The next time
+`NetVueTemplate.Demo.App` starts, `Billing` shows up automatically.
+
+See `plugins/Billing/README.md` (generated with the plugin) for the expected
+`plugins/<name>/bin/*.dll` + `plugins/<name>/client/dist/` layout the loader
+looks for, and for how the plugin's `client/src/index.ts` registers itself
+with the shell.
+
+## Extension points
+
+Standard screens can expose named slots for plugins without knowing about
+them in advance:
+
+```vue
+<script setup lang="ts">
+import { ExtensionPoint } from '@netvue/client'
+</script>
+
+<template>
+  <ExtensionPoint name="landing-cards" />
+</template>
+```
+
+Any plugin can call `host.registerExtension('landing-cards', MyWidget)` to
+render there — both sample plugins do. Plugins can also override a whole
+shell component via `host.overrideComponent('SomeSlot', MyComponent)`,
+resolved through `resolveComponent()` (also exported by `@netvue/client`).
+`host.getExtensions(pointName)` gives read access to the same registry, for
+a plugin that overrides a whole page but still wants to render what other
+plugins put into an extension point that lived inside it.

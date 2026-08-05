@@ -1,0 +1,15 @@
+bin/
+obj/
+node_modules/
+.vs/
+*.user
+
+# Generated at runtime by NetVueTemplate.Demo.App / at build time by NetVueTemplate.Demo.Client
+**/wwwroot/manifest.json
+**/wwwroot/plugins/
+**/wwwroot/assets/
+
+# Built plugin output (each plugin's bin/ and client/dist/ are build artifacts)
+plugins/*/bin/
+plugins/*/client/dist/
+plugins/*/client/node_modules/

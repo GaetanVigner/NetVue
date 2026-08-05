@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/plugins/">
+    <Project Path="plugins/Calculator/Calculator.csproj" />
+    <Project Path="plugins/Weather/Weather.csproj" />
+  </Folder>
+  <Project Path="NetVueTemplate.Demo.App/NetVueTemplate.Demo.App.csproj" />
+  <Project Path="NetVueTemplate.Demo.Client/NetVueTemplate.Demo.Client.esproj">
+    <Build />
+    <Deploy />
+  </Project>
+</Solution>

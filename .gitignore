@@ -1,0 +1,9 @@
+bin/
+obj/
+node_modules/
+dist/
+.vs/
+*.user
+
+# dotnet pack output for the local NuGet feed (see packages/dotnet/README.md)
+artifacts/

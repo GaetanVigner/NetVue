@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="NetVueApp.App/NetVueApp.App.csproj" />
+  <Project Path="NetVueApp.Client/NetVueApp.Client.esproj">
+    <Build />
+    <Deploy />
+  </Project>
+</Solution>

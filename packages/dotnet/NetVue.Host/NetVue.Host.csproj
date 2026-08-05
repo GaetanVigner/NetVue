@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+	</PropertyGroup>
+
+	<PropertyGroup>
+		<PackageId>NetVue.Host</PackageId>
+		<Version>0.1.0</Version>
+		<Description>Photino + Kestrel host for a NetVue app: plugin discovery, manifest writing, the startup-status and plugin-API endpoints, window creation.</Description>
+		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+		<PackageOutputPath>$(MSBuildThisFileDirectory)..\..\..\artifacts\nuget</PackageOutputPath>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- NOT Microsoft.Extensions.FileProviders.Embedded: its manifest-generation
+		     MSBuild target only fires in a project that both references the package
+		     directly AND sets GenerateEmbeddedFilesManifest + has its own
+		     EmbeddedResource items — that's the App project (see its own .csproj),
+		     not this one. NetVue.Host never touches ManifestEmbeddedFileProvider
+		     itself; Photino.NET.Server brings in whatever it needs to call
+		     CreateStaticFileServer, which reads the manifest from
+		     Assembly.GetEntryAssembly() (the App's own .dll) regardless of which
+		     assembly's code called it. -->
+		<PackageReference Include="Photino.NET" Version="3.2.3" />
+		<PackageReference Include="Photino.NET.Server" Version="3.0.11" />
+		<PackageReference Include="NetVue.Core" Version="0.1.0" />
+	</ItemGroup>
+
+</Project>

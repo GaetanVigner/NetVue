@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<TargetFramework>net10.0</TargetFramework>
+		<Platforms>AnyCPU</Platforms>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<!-- Generate embedded file manifest when using the Photino.NET StaticFileServer -->
+		<GenerateEmbeddedFilesManifest>true</GenerateEmbeddedFilesManifest>
+	</PropertyGroup>
+
+	<PropertyGroup Condition="'$(Configuration)'=='Release'">
+		<!-- WinExe drops the console window; kept as Exe in Debug so console logs stay visible -->
+		<OutputType>WinExe</OutputType>
+		<Optimize>true</Optimize>
+		<TieredPGO>true</TieredPGO>
+		<PublishReadyToRun Condition="'$(PublishAot)'!='true'">true</PublishReadyToRun>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- Pulls in plugin discovery, the startup-status/plugin-API endpoints, and
+		     window creation — see NetVueHost.Run in Program.cs. -->
+		<PackageReference Include="NetVue.Host" Version="0.1.0" />
+		<!-- Needed directly in THIS project (not just transitively via NetVue.Host):
+		     its build-time manifest-generation target only runs for a project that
+		     both references it and sets GenerateEmbeddedFilesManifest below, which
+		     is what makes Resources\** below resolvable by Photino's static file
+		     server at runtime (it reads the manifest off the entry assembly, i.e.
+		     this project's own .dll, regardless of which assembly's code calls
+		     CreateStaticFileServer). -->
+		<PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" Version="8.0.10" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- ReferenceOutputAssembly="false": there's nothing to link against (esproj
+		     produces no assembly), this only tells MSBuild "build the Client first".
+		     That's what makes a single `dotnet build`/`dotnet run` on just this
+		     project (or F5 in Visual Studio) always pick up a fresh wwwroot instead
+		     of a stale or placeholder one. -->
+		<ProjectReference Include="..\NetVueTemplate.Demo.Client\NetVueTemplate.Demo.Client.esproj" ReferenceOutputAssembly="false" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<EmbeddedResource Include="Resources\**" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<None Update="wwwroot\**">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+	</ItemGroup>
+
+</Project>

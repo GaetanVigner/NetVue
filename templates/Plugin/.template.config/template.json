@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "NetVueTemplate",
+  "classifications": ["Desktop", "Vue", "Plugins"],
+  "identity": "NetVueTemplate.Plugin",
+  "name": "NetVue Plugin (paired C# module + Vue bundle)",
+  "shortName": "netvue-plugin",
+  "sourceName": "NetVuePlugin",
+  "preferNameDirectory": true,
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  },
+  "sources": [
+    {
+      "modifiers": [
+        {
+          "exclude": [
+            "**/node_modules/**",
+            "**/bin/**",
+            "**/obj/**",
+            "**/dist/**",
+            ".template.config/**"
+          ]
+        }
+      ]
+    }
+  ],
+  "postActions": [
+    {
+      "actionId": "D396686C-DE0E-4DE6-906D-291CD29FC5DE",
+      "description": "Add the plugin project to the nearest solution, in a 'plugins' solution folder",
+      "args": {
+        "projectFiles": ["NetVuePlugin.csproj"],
+        "solutionFolder": "plugins"
+      },
+      "manualInstructions": [
+        { "text": "Run: dotnet sln <YourSolution>.slnx add <path-to-this-plugin>.csproj" }
+      ],
+      "continueOnError": true
+    }
+  ]
+}
