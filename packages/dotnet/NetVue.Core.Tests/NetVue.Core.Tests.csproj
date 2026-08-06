@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<IsPackable>false</IsPackable>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+		<PackageReference Include="xunit" Version="2.9.2" />
+		<PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- Project reference (not the NuGet package) — this project tests
+		     NetVue.Core's own source directly. -->
+		<ProjectReference Include="..\NetVue.Core\NetVue.Core.csproj" />
+		<!-- A separate, single-IAppModule assembly used by PluginLoaderTests
+		     for real AssemblyLoadContext loading — see its own .csproj for why
+		     it can't just be a type inside this project instead. -->
+		<ProjectReference Include="..\NetVue.Core.Tests.FakePlugin\NetVue.Core.Tests.FakePlugin.csproj" />
+	</ItemGroup>
+
+</Project>

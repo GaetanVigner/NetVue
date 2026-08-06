@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<IsPackable>false</IsPackable>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- A real, standalone assembly with exactly one IAppModule
+		     implementation — mirrors an actual plugin project's shape. Used
+		     by PluginLoaderTests to exercise real AssemblyLoadContext
+		     loading; a type discovered via reflection in a copy of the
+		     NetVue.Core.Tests assembly itself would be ambiguous, since that
+		     assembly also contains several IAppModule test doubles for the
+		     dispatch tests. -->
+		<ProjectReference Include="..\NetVue.Core\NetVue.Core.csproj" />
+	</ItemGroup>
+
+</Project>

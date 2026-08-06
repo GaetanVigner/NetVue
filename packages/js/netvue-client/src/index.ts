@@ -10,6 +10,14 @@ export { loadPlugins } from './loader.js'
 export { waitForStartup, type StartupStatus } from './startup/waitForStartup.js'
 export { StartupOverlay } from './startup/StartupOverlay.js'
 export { ExtensionPoint } from './components/ExtensionPoint.js'
+export { CardList } from './components/CardList.js'
+export { registerMenuEntry, getMenu } from './menu.js'
+export { registerCard, getCards } from './cards.js'
+export { registerEventHook, runEvent } from './events.js'
+export { openModal, closeModal, ModalHost } from './modal.js'
+// Re-exported so an app building its own menu/card-grid UI doesn't need a
+// direct dependency on @netvue/plugin-sdk just for these shapes.
+export type { MenuEntry, MenuAction, CardEntry, EventHandler } from '@netvue/plugin-sdk'
 
 // Deliberately not named create*NetVueApp*: a netvue-app scaffold's own
 // sourceName is "NetVueApp", and dotnet new's scaffolding does a literal

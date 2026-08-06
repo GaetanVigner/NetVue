@@ -21,7 +21,7 @@
 	<ItemGroup>
 		<!-- Pulls in plugin discovery, the startup-status/plugin-API endpoints, and
 		     window creation — see NetVueHost.Run in Program.cs. -->
-		<PackageReference Include="NetVue.Host" Version="0.1.0" />
+		<PackageReference Include="NetVue.Host" Version="0.2.0" />
 		<!-- Needed directly in THIS project (not just transitively via NetVue.Host):
 		     its build-time manifest-generation target only runs for a project that
 		     both references it and sets GenerateEmbeddedFilesManifest below, which
@@ -47,6 +47,11 @@
 
 	<ItemGroup>
 		<None Update="wwwroot\**">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<!-- Read by NetVue.Host's WindowConfigLoader at startup — see that file's
+		     doc comment for the file naming/format rationale. -->
+		<None Update="Window.config">
 			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
 		</None>
 	</ItemGroup>

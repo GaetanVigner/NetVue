@@ -14,6 +14,28 @@
 Both build as NuGet packages (`GeneratePackageOnBuild`), output to
 `../../artifacts/nuget` (gitignored).
 
+## Tests
+
+`NetVue.Core.Tests` (xUnit) covers `PluginApiBuilder`/`[PluginApi]` dispatch
+(via `IAppModule.HandleApiRequestAsync`, the actual public entry point),
+`StartupProgress`, `PluginPathResolver`'s env-var override, and
+`PluginLoader` — including a real `AssemblyLoadContext` load of a fake
+plugin assembly (`NetVue.Core.Tests.FakePlugin`, a separate tiny project so
+the loaded assembly has exactly one `IAppModule` implementation, unambiguous
+for `PluginLoader`'s reflection scan):
+
+```bash
+dotnet test packages/dotnet/NetVue.Core.Tests
+```
+
+`NetVue.Host` isn't unit tested — `NetVueHost.Run` opens a real Photino
+window and blocks on it, which isn't something to spin up in a test run.
+It's covered instead by the manual end-to-end scaffold verification
+described in the root README (`dotnet new netvue-app` into a temp dir,
+build, run, hit the API). Pulling its plugin-discovery/manifest logic out
+into something unit-testable without Photino would be a reasonable follow-up
+if this needs tighter coverage later.
+
 ## Local development (current setup)
 
 There's no real feed yet, so packages are consumed from a **local folder

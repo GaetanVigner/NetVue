@@ -10,10 +10,13 @@ internal class Program
     {
         NetVueHost.Run(new NetVueHostOptions
         {
-            WindowTitle = "NetVueApp",
             Args = args,
             // Flip to true and run `npm run dev` in NetVueApp.Client for hot reload during development.
             // IsDebugMode = true,
+            // Window.config (next to this .exe) sets title/size/fullscreen/etc. —
+            // ConfigureWindow overrides it in code for anything Window.config
+            // can't express (conditional logic, values known only at runtime):
+            // ConfigureWindow = window => window.Fullscreen = ShouldRunKiosk(),
         });
     }
 }

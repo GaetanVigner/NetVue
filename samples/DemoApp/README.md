@@ -1,9 +1,10 @@
 # NetVueTemplate.Demo
 
 > **This is the template repo's sample / smoke test** — a concrete, checked-in
-> instance of the `netvue-app` + `netvue-plugin` templates with two sample
-> plugins, kept here to manually verify the plugin system works and to see
-> its features without scaffolding anything yourself. There's no automated
+> instance of the `netvue-app` + `netvue-plugin` templates with five sample
+> plugins (`Weather`, `Calculator`, `GifViewer`, `VideoPlayer`, `Showcase`),
+> kept here to manually verify the plugin system works and to see its
+> features without scaffolding anything yourself. There's no automated
 > sync with the templates — after changing `templates/App` or
 > `templates/Plugin`, reinstall and either re-apply the demo-specific edits
 > below to a fresh scaffold or diff this folder against one to see what
@@ -11,12 +12,31 @@
 >
 > **What to look at:**
 > - **A card per plugin** — the landing page (`HomeView.vue`) renders
->   `<ExtensionPoint name="landing-cards">` in a Tailwind grid; `Weather` and
->   `Calculator` each register their own `PrimeVue`-styled `Card` there via
->   `host.registerExtension('landing-cards', ...)` — the exact same mechanism
->   as any other extension point, just a different name/layout. This
->   `landing-cards` point (and the Tailwind grid, and PrimeVue itself) is
->   demo-local — the base `netvue-app` template doesn't predefine either.
+>   `<CardList name="landing-cards">` in a Tailwind grid; `Weather`,
+>   `Calculator`, `GifViewer` and `VideoPlayer` each register their own
+>   `PrimeVue`-styled `Card` there via `host.registerCard({ id, listName:
+>   'landing-cards', component })` — `id`-addressable (another plugin could
+>   replace one by targeting the same id at a higher priority), unlike the
+>   simpler `registerExtension`/`ExtensionPoint` pair (still used elsewhere —
+>   see "Extension points" below). This `landing-cards` list (and the
+>   Tailwind grid, and PrimeVue itself) is demo-local — the base `netvue-app`
+>   template doesn't predefine either.
+> - **Two purely front-end cards** — `GifViewer` and `VideoPlayer` have no
+>   `MapApi`, no `InitializeAsync` override, no backend at all — just a card
+>   showing a static (freely-licensed, Wikimedia-hosted) GIF and an embedded
+>   YouTube video, respectively. Next to `Weather`/`Calculator`'s real
+>   front+backend split, they show that neither `IAppModule` member beyond
+>   `Name`/`ClientEntryScript`/`GetRoutes`/`ConfigureServices` is required.
+> - **A sidebar menu, a modal, and live event hooks — all from one dedicated
+>   plugin** — `Showcase` is the only plugin here that calls
+>   `host.registerMenuEntry(...)`, `host.openModal(...)`, or
+>   `host.registerEventHook(...)`/`runEvent(...)`, deliberately kept separate
+>   from the card plugins. `App.vue`'s left sidebar renders
+>   `getMenu()` — a live category → entries dictionary — and its three pages
+>   (reachable only through the sidebar, not the landing grid) demo a modal
+>   opened with no route at all, and two handlers on the same event running
+>   in priority order live in the browser. See "Menu, cards, modals, and
+>   event hooks" below.
 > - **Real front + server logic per module** — `WeatherCard.vue` /
 >   `CalculatorCard.vue` are ordinary front-end forms (PrimeVue `InputText`,
 >   `InputNumber`, `SelectButton`); both call their own plugin's backend via
@@ -49,9 +69,11 @@
 >   extension points `@netvue/client`/`@netvue/plugin-sdk` expose for sharing
 >   *anything* beyond vue/vue-router across the shell/plugin boundary.
 >
-> To run: `dotnet build` the Client, then the App, then both plugin projects
-> (in that order — see "Running it" for why), then
-> `dotnet run --project NetVueTemplate.Demo.App --no-build`.
+> To run: `dotnet build` the Client, then the App, then every plugin project
+> under `plugins/` (in that order — see "Running it" for why; a plugin
+> built for the first time also needs `npm link` — see "Local development"
+> in `packages/js/README.md` — before its own `dotnet build` can succeed),
+> then `dotnet run --project NetVueTemplate.Demo.App --no-build`.
 
 A Photino.NET + Vue 3 desktop shell with a runtime plugin system: drop a built
 plugin folder into `plugins/`, restart the app, and its C# services, routes
@@ -136,25 +158,47 @@ See `plugins/Billing/README.md` (generated with the plugin) for the expected
 looks for, and for how the plugin's `client/src/index.ts` registers itself
 with the shell.
 
-## Extension points
+## Menu, cards, modals, and event hooks
 
-Standard screens can expose named slots for plugins without knowing about
-them in advance:
+`@netvue/client` ships two families of mechanism for a plugin to add UI
+without the shell knowing about it in advance. This demo currently only
+exercises the second family — worth knowing if you go looking for the
+first:
 
-```vue
-<script setup lang="ts">
-import { ExtensionPoint } from '@netvue/client'
-</script>
-
-<template>
-  <ExtensionPoint name="landing-cards" />
-</template>
-```
-
-Any plugin can call `host.registerExtension('landing-cards', MyWidget)` to
-render there — both sample plugins do. Plugins can also override a whole
-shell component via `host.overrideComponent('SomeSlot', MyComponent)`,
-resolved through `resolveComponent()` (also exported by `@netvue/client`).
-`host.getExtensions(pointName)` gives read access to the same registry, for
-a plugin that overrides a whole page but still wants to render what other
-plugins put into an extension point that lived inside it.
+- **`registerExtension`/`ExtensionPoint`/`overrideComponent`** — stack
+  components into a named slot, or replace a whole shell component
+  (`host.overrideComponent('SomeSlot', MyComponent)`, resolved via
+  `resolveComponent()`). No plugin in this demo currently calls these — they
+  were used here originally (see git history) before every card migrated to
+  `registerCard`, which is a strict superset for the "list of cards" case
+  (see below). Still the right tool for a slot with no id-addressable
+  replace semantics needed.
+- **`registerCard`/`getCards`/`CardList`** — like `registerExtension`, but
+  each entry has an `id` (unique within its `listName`) and a `priority`:
+  registering an *existing* id replaces it if `priority` is >= the
+  existing one's. `HomeView.vue` renders `<CardList name="landing-cards" />`;
+  `Weather`/`Calculator`/`GifViewer`/`VideoPlayer` each call
+  `host.registerCard({ id, listName: 'landing-cards', component })`.
+- **`registerMenuEntry`/`getMenu`** — a live `category → entries` dictionary
+  (a `Map`, built on the fly — the first entry in a new category name
+  creates it), each entry globally id-unique with the same
+  priority-replace rule as cards. `App.vue`'s sidebar renders `getMenu()`
+  directly (no ready-made menu component — presentation is left to the
+  app) and dispatches each entry's `action` (`route` / `modal` / `command`)
+  itself. Only `Showcase` calls `registerMenuEntry`, in one `"Showcase"`
+  category, three entries.
+- **`openModal`/`closeModal`/`ModalHost`** — a single shared modal slot;
+  `<ModalHost />` is mounted once in `App.vue`. `Showcase`'s "Modal Demo"
+  page calls `host.openModal(ExampleModal)` — no route, no native window.
+- **`registerEventHook`/`runEvent`** — a priority-ordered interceptor
+  chain: each handler gets `(args, next)` and decides whether to call
+  `next()` and fall through (optionally transforming the result) or not
+  call it at all (a full override). `Showcase`'s "Event Hook Demo" page
+  registers two handlers on the same event at different priorities, in the
+  same plugin, and shows the actual run order live when you click the
+  button — see `plugins/Showcase/client/src/index.ts` and
+  `EventHookDemoPage.vue`.
+- **`host.getExtensions(pointName)`** gives read access to the
+  `registerExtension` registry, for a plugin that overrides a whole page
+  but still wants to render what other plugins put into an extension point
+  that lived inside it — not currently exercised by any plugin here either.

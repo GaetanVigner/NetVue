@@ -3,6 +3,10 @@ import * as VueRouterNS from 'vue-router'
 import type { Router } from 'vue-router'
 import type { PluginHost } from '@netvue/plugin-sdk'
 import { registerExtension, overrideComponent, getExtensions } from './registry.js'
+import { registerMenuEntry } from './menu.js'
+import { registerCard, getCards } from './cards.js'
+import { registerEventHook, runEvent } from './events.js'
+import { openModal, closeModal } from './modal.js'
 
 // Plugin bundles are built as standalone ES modules that mark "vue" and
 // "vue-router" as external and resolve them from these globals (see
@@ -35,5 +39,12 @@ export function createPluginHost(router: Router, extraGlobals?: Record<string, u
     registerExtension,
     overrideComponent,
     getExtensions,
+    registerMenuEntry,
+    registerCard,
+    getCards,
+    registerEventHook,
+    runEvent,
+    openModal,
+    closeModal,
   }
 }

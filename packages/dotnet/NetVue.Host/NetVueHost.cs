@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using NetVue.Core;
-using Photino.NET;
 using Photino.NET.Server;
 
 namespace NetVue.Host;
@@ -79,15 +78,18 @@ public static class NetVueHost
         string appUrl = options.IsDebugMode ? options.DebugServerUrl : $"{baseUrl}/index.html";
         Console.WriteLine($"Serving Vue app at {appUrl}");
 
-        var window = new PhotinoWindow()
-            .SetTitle(options.WindowTitle)
-            .SetUseOsDefaultSize(false)
-            .SetSize(options.WindowSize)
-            .Center()
-            .SetResizable(true)
-            .Load(appUrl);
+        // Window.config (if present, next to this app's .exe) provides the
+        // defaults; ConfigureWindow — if the app set one — runs after, so it
+        // always wins for whatever it touches. See WindowSpec's doc comment
+        // for why neither of these know anything about Photino: window
+        // creation itself is delegated to an IWindowRuntime (PhotinoWindowRuntime
+        // today), the one seam that would need a new implementation if the
+        // underlying windowing library ever changes.
+        var windowSpec = WindowConfigLoader.Load();
+        options.ConfigureWindow?.Invoke(windowSpec);
 
-        window.WaitForClose(); // Starts the application event loop
+        IWindowRuntime windowRuntime = new PhotinoWindowRuntime();
+        windowRuntime.Run(windowSpec, appUrl); // Starts the application event loop
     }
 
     /// <summary>

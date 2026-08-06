@@ -1,5 +1,3 @@
-using System.Drawing;
-
 namespace NetVue.Host;
 
 /// <summary>App-specific knobs for <see cref="NetVueHost.Run"/> — everything else about
@@ -7,9 +5,16 @@ namespace NetVue.Host;
 /// plugin API catch-all route) is fixed behavior, not configurable per app.</summary>
 public sealed class NetVueHostOptions
 {
-    public required string WindowTitle { get; init; }
-
-    public Size WindowSize { get; init; } = new(1024, 720);
+    /// <summary>
+    /// Customize the window beyond what Window.config specifies (or set it up
+    /// entirely, if there's no Window.config next to the app's executable) —
+    /// runs after the file, if any, has already been bound, so anything set
+    /// here always wins for this run:
+    /// <code>
+    /// ConfigureWindow = window => window.Fullscreen = ShouldRunKiosk(),
+    /// </code>
+    /// </summary>
+    public Action<WindowSpec>? ConfigureWindow { get; init; }
 
     /// <summary>When true, loads <see cref="DebugServerUrl"/> (a Vite dev server) instead
     /// of the built wwwroot/index.html — set this, then separately run `npm run dev` in

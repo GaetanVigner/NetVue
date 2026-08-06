@@ -6,7 +6,10 @@ import type { PluginHost } from '@netvue/plugin-sdk'
 // loader.ts. `host` gives this plugin controlled access to the host's
 // router and UI registries.
 export default function register(host: PluginHost): void {
-  // Renders WeatherCard wherever the shell places <ExtensionPoint name="landing-cards" />
-  // (demo-local extension point — see HomeView.vue).
-  host.registerExtension('landing-cards', WeatherCard)
+  // Renders WeatherCard wherever the shell places <CardList name="landing-cards" />
+  // (demo-local card list — see HomeView.vue). registerCard over the
+  // simpler registerExtension because "landing-cards" is exactly the case
+  // where another plugin might reasonably want to replace a specific card —
+  // see @netvue/client's README for the distinction.
+  host.registerCard({ id: 'weather', listName: 'landing-cards', component: WeatherCard })
 }

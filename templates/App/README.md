@@ -47,6 +47,47 @@ then run `npm run dev` inside `NetVueApp.Client` alongside
 auto-detecting Debug config and expecting a Vite dev server to already be
 running would break plain `dotnet run` if you hadn't separately started one.)
 
+## Window configuration
+
+`Window.config` (next to `Program.cs`, copied to the output directory
+alongside the `.exe`) is plain JSON — the `.config` extension is a naming
+convention, not a format signal; the file is read with .NET's ordinary JSON
+config provider, which doesn't care about extension:
+
+```json
+{
+  "title": "NetVueApp",
+  "width": 1024,
+  "height": 720,
+  "fullscreen": false,
+  "chromeless": false,
+  "resizable": true,
+  "topmost": false,
+  "centered": true,
+  "iconPath": "app.ico"
+}
+```
+
+Missing file, or a field left out: falls back to that field's default (shown
+above). `iconPath` is relative to the app's own output directory. For
+anything Window.config can't express — a value only known at runtime, or
+conditional logic — set `ConfigureWindow` on `NetVueHostOptions`, which runs
+*after* the file is bound and always wins for whatever it touches:
+
+```csharp
+NetVueHost.Run(new NetVueHostOptions
+{
+    Args = args,
+    ConfigureWindow = window => window.Fullscreen = ShouldRunKiosk(),
+});
+```
+
+Window creation itself is behind an internal `IWindowRuntime` seam
+(`PhotinoWindowRuntime` is the only implementation today) — neither
+`WindowSpec` (what both of the above ultimately populate) nor
+`Window.config`'s format reference Photino at all, so swapping the
+underlying windowing library later wouldn't change either.
+
 ## Adding a plugin
 
 It **must** end up directly under `plugins/<name>/` — that's the one hard

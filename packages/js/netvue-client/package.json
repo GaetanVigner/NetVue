@@ -17,7 +17,8 @@
   },
   "scripts": {
     "build": "tsc",
-    "dev": "tsc --watch"
+    "dev": "tsc --watch",
+    "test": "vitest run"
   },
   "dependencies": {
     "@netvue/plugin-sdk": "^0.1.0"
@@ -29,8 +30,10 @@
   },
   "devDependencies": {
     "@types/node": "^20.12.0",
+    "jsdom": "^24.0.0",
     "typescript": "~5.4.0",
     "vite": "^5.2.8",
+    "vitest": "^1.6.0",
     "vue": "^3.4.21",
     "vue-router": "^4.3.0"
   }

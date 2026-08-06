@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ExtensionPoint } from '@netvue/client'
+import { CardList } from '@netvue/client'
 </script>
 
 <template>
@@ -8,19 +8,21 @@ import { ExtensionPoint } from '@netvue/client'
     <p class="mt-2 text-surface-500">
       Each card below is a plugin dropped into <code class="text-sm">plugins/</code> — it
       registered itself here at runtime via
-      <code class="text-sm">host.registerExtension('landing-cards', ...)</code>.
+      <code class="text-sm">host.registerCard({{ '{' }} id, listName: 'landing-cards', component {{ '}' }})</code>.
+      See the sidebar for a different mechanism (a menu of named pages, one dedicated plugin).
     </p>
 
-    <!-- Plugins call host.registerExtension('landing-cards', MyCard) to add
-         a card here. This grid is demo-local styling (Tailwind) — the
-         extension point mechanism itself is part of the base template. -->
+    <!-- Plugins call host.registerCard({ id, listName: 'landing-cards', component })
+         to add a card here — see any plugin's client/src/index.ts. This grid
+         is demo-local styling (Tailwind); the card-list mechanism itself is
+         part of the base template. -->
     <!-- min-w-0 on the grid children: flex/grid items default to
          min-width: auto, refusing to shrink below their content's natural
          width — without this, a card's own internal flex-wrap row
          (see CalculatorCard.vue) overflows the grid track instead of
          actually wrapping. -->
     <div class="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 [&>*]:min-w-0">
-      <ExtensionPoint name="landing-cards" />
+      <CardList name="landing-cards" />
     </div>
   </main>
 </template>
