@@ -20,16 +20,20 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      # Both csproj set GeneratePackageOnBuild=true, which packs as a side effect of
+      # Build and — importantly — makes Pack stop depending on Build (to avoid
+      # double-building). `dotnet pack` alone on a clean checkout therefore restores
+      # and packs with nothing built yet, failing NU5026. `dotnet build` is correct here.
       # Host references Core via PackageReference (not ProjectReference), resolved
       # from a local feed — same as local dev, see packages/dotnet/README.md.
-      - name: Pack NetVue.Core
-        run: dotnet pack packages/dotnet/NetVue.Core -c Release
+      - name: Build + pack NetVue.Core
+        run: dotnet build packages/dotnet/NetVue.Core -c Release
 
       - name: Register local feed
         run: dotnet nuget add source "${{ github.workspace }}\artifacts\nuget" --name NetVueLocal
 
-      - name: Pack NetVue.Host
-        run: dotnet pack packages/dotnet/NetVue.Host -c Release
+      - name: Build + pack NetVue.Host
+        run: dotnet build packages/dotnet/NetVue.Host -c Release
 
       - uses: actions/upload-artifact@v4
         with:
