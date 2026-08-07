@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  nuget-packages:
+    name: NuGet packages (NetVue.Core / NetVue.Host)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      # Host references Core via PackageReference (not ProjectReference), resolved
+      # from a local feed — same as local dev, see packages/dotnet/README.md.
+      - name: Pack NetVue.Core
+        run: dotnet pack packages/dotnet/NetVue.Core -c Release
+
+      - name: Register local feed
+        run: dotnet nuget add source "${{ github.workspace }}\artifacts\nuget" --name NetVueLocal
+
+      - name: Pack NetVue.Host
+        run: dotnet pack packages/dotnet/NetVue.Host -c Release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuget-packages
+          path: artifacts/nuget/*.nupkg
+          if-no-files-found: error
+
+  npm-packages:
+    name: npm packages (@netvue/client / @netvue/plugin-sdk)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "lts/*"
+
+      # Root-level npm workspace — @netvue/client resolves @netvue/plugin-sdk via a
+      # workspace symlink, not a registry, so this needs no local Verdaccio instance.
+      # See packages/js/README.md.
+      - run: npm install
+
+      - name: Build plugin-sdk
+        run: npm run build --workspace=@netvue/plugin-sdk
+
+      - name: Test plugin-sdk
+        run: npm test --workspace=@netvue/plugin-sdk
+
+      - name: Build client (depends on plugin-sdk's dist/)
+        run: npm run build --workspace=@netvue/client
+
+      - name: Test client
+        run: npm test --workspace=@netvue/client
+
+      - name: Pack tarballs
+        run: |
+          mkdir -p artifacts-npm
+          npm pack --workspace=@netvue/plugin-sdk --pack-destination artifacts-npm
+          npm pack --workspace=@netvue/client --pack-destination artifacts-npm
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-packages
+          path: artifacts-npm/*.tgz
+          if-no-files-found: error
+
+  template-pack:
+    name: Template pack (NetVueTemplate.Templates)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Pack
+        run: dotnet pack templates/NetVueTemplate.Templates.csproj -c Release
+
+      # Not a full scaffold+build (that needs a running local npm registry — see
+      # tools/verdaccio/) — just confirms the packed nupkg actually registers both
+      # templates with dotnet new, which is the thing this job produces.
+      - name: Sanity check — install and list
+        run: |
+          $nupkg = Get-ChildItem artifacts/nuget/NetVueTemplate.Templates.*.nupkg | Select-Object -First 1
+          dotnet new install $nupkg.FullName
+          $listed = dotnet new list netvue | Out-String
+          Write-Host $listed
+          if ($listed -notmatch "netvue-app" -or $listed -notmatch "netvue-plugin") {
+            throw "Template pack did not register both netvue-app and netvue-plugin"
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: template-pack
+          path: artifacts/nuget/NetVueTemplate.Templates.*.nupkg
+          if-no-files-found: error

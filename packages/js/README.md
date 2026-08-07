@@ -88,7 +88,15 @@ either plugin's `client/vite.config.ts`, for a concrete example.
 
 ## Local development (current setup)
 
-No real registry yet, so these are served from a local Verdaccio registry
+These two packages are themselves an npm workspace (`workspaces` in the
+repo root `package.json`) — `@netvue/client`'s dependency on
+`@netvue/plugin-sdk` resolves via a symlink, not a registry, as long as
+`npm install` runs from the repo root. Build order still matters:
+`plugin-sdk` first (`npm run build --workspace=@netvue/plugin-sdk`), since
+`client`'s build resolves its types/`dist/` output, not its source.
+
+No real registry yet for anything *outside* this repo, so those are served
+from a local Verdaccio registry
 (`tools/verdaccio/`, see the repo root [README](../../README.md)) instead of
 `npmjs.org`. Once the `@netvue` scope is registered in this machine's global
 npm config (a one-time `npm config set @netvue:registry http://127.0.0.1:4873

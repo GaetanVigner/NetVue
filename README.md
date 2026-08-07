@@ -44,7 +44,19 @@ README for that caveat.
 No public feed yet — both package READMEs cover the one-time local setup
 (a machine-registered NuGet source, a local Verdaccio npm registry — see
 `tools/verdaccio/`) that makes scaffolded projects resolve them regardless
-of where they live on disk.
+of where they live on disk. `@netvue/client` and `@netvue/plugin-sdk`
+themselves are an npm workspace (root `package.json`), so that one
+in-repo dependency edge resolves via a symlink instead — Verdaccio is only
+needed for consumers outside this repo (scaffolded apps/plugins, CI's
+template-pack sanity check).
+
+`templates/NetVueTemplate.Templates.csproj` packs both templates into a
+single installable NuGet template pack (`dotnet new install
+NetVueTemplate.Templates`) — an alternative to `dotnet new install
+./templates/App`/`./templates/Plugin` used for local template development.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) builds all three
+package families (NuGet, npm, template pack) on every push/PR and uploads
+them as workflow artifacts — no publishing to a real registry yet.
 
 ## Install
 

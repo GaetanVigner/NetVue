@@ -7,6 +7,7 @@ dist/
 
 # dotnet pack output for the local NuGet feed (see packages/dotnet/README.md)
 artifacts/
+artifacts-npm/
 
 # Local Verdaccio npm registry state (see tools/verdaccio/) — machine-local, not source
 tools/verdaccio/htpasswd
