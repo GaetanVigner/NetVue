@@ -26,5 +26,9 @@
         }
       ]
     }
+  ],
+  "primaryOutputs": [
+    { "path": "NetVueApp.App/NetVueApp.App.csproj" },
+    { "path": "NetVueApp.Client/NetVueApp.Client.esproj" }
   ]
 }

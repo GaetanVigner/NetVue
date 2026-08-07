@@ -78,7 +78,7 @@ public static class NetVueHost
         string appUrl = options.IsDebugMode ? options.DebugServerUrl : $"{baseUrl}/index.html";
         Console.WriteLine($"Serving Vue app at {appUrl}");
 
-        // Window.config (if present, next to this app's .exe) provides the
+        // Window.json (if present, next to this app's .exe) provides the
         // defaults; ConfigureWindow — if the app set one — runs after, so it
         // always wins for whatever it touches. See WindowSpec's doc comment
         // for why neither of these know anything about Photino: window

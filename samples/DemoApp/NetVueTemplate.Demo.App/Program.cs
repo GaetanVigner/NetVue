@@ -13,8 +13,8 @@ internal class Program
             Args = args,
             // Flip to true and run `npm run dev` in NetVueTemplate.Demo.Client for hot reload during development.
             // IsDebugMode = true,
-            // Window.config (next to this .exe) sets title/size/fullscreen/etc. —
-            // ConfigureWindow overrides it in code for anything Window.config
+            // Window.json (next to this .exe) sets title/size/fullscreen/etc. —
+            // ConfigureWindow overrides it in code for anything Window.json
             // can't express:
             // ConfigureWindow = window => window.Fullscreen = ShouldRunKiosk(),
         });

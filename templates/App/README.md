@@ -24,8 +24,8 @@ The plugin contracts (`IAppModule`, `ModuleRoute`, ...) and everything else
 described above live in the `NetVue.Core`/`NetVue.Host` NuGet packages and
 `@netvue/client`/`@netvue/plugin-sdk` npm packages — this project just
 references them. See `packages/dotnet/README.md` and `packages/js/README.md`
-in the NetVueTemplate repo for the one-time local-feed/`npm link` setup that
-makes those resolve.
+in the NetVueTemplate repo for the one-time local NuGet feed / npm registry
+setup that makes those resolve.
 
 ## Running it
 
@@ -49,10 +49,13 @@ running would break plain `dotnet run` if you hadn't separately started one.)
 
 ## Window configuration
 
-`Window.config` (next to `Program.cs`, copied to the output directory
-alongside the `.exe`) is plain JSON — the `.config` extension is a naming
-convention, not a format signal; the file is read with .NET's ordinary JSON
-config provider, which doesn't care about extension:
+`Window.json` (next to `Program.cs`, copied to the output directory
+alongside the `.exe`) is plain JSON, read with .NET's ordinary JSON config
+provider. (This was originally named `Window.config` — worked fine at the
+code level, since the JSON provider doesn't care about extension, but
+Visual Studio hard-associates `.config` with XML and flags JSON content in
+one as an actual error, not just lost syntax highlighting. `.json` avoids
+that.)
 
 ```json
 {
@@ -70,7 +73,7 @@ config provider, which doesn't care about extension:
 
 Missing file, or a field left out: falls back to that field's default (shown
 above). `iconPath` is relative to the app's own output directory. For
-anything Window.config can't express — a value only known at runtime, or
+anything Window.json can't express — a value only known at runtime, or
 conditional logic — set `ConfigureWindow` on `NetVueHostOptions`, which runs
 *after* the file is bound and always wins for whatever it touches:
 
@@ -85,7 +88,7 @@ NetVueHost.Run(new NetVueHostOptions
 Window creation itself is behind an internal `IWindowRuntime` seam
 (`PhotinoWindowRuntime` is the only implementation today) — neither
 `WindowSpec` (what both of the above ultimately populate) nor
-`Window.config`'s format reference Photino at all, so swapping the
+`Window.json`'s format reference Photino at all, so swapping the
 underlying windowing library later wouldn't change either.
 
 ## Adding a plugin

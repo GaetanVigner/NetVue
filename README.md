@@ -42,8 +42,9 @@ README for that caveat.
   config helper). npm packages, referenced the same way.
 
 No public feed yet — both package READMEs cover the one-time local setup
-(a machine-registered NuGet source, `npm link`) that makes scaffolded
-projects resolve them regardless of where they live on disk.
+(a machine-registered NuGet source, a local Verdaccio npm registry — see
+`tools/verdaccio/`) that makes scaffolded projects resolve them regardless
+of where they live on disk.
 
 ## Install
 
@@ -60,19 +61,18 @@ Re-run the same command after editing template source to pick up changes
 ```bash
 # 0. One-time per machine — see packages/dotnet/README.md and packages/js/README.md
 dotnet nuget add source "<repo-root>\artifacts\nuget" --name NetVueLocal
-cd packages/js/netvue-plugin-sdk && npm install && npm run build && npm link && cd -
-cd packages/js/netvue-client && npm install && npm link @netvue/plugin-sdk && npm run build && npm link && cd -
+npm config set @netvue:registry http://127.0.0.1:4873 --location=global
+cd <repo-root> && npm install && npm run registry   # leave running in its own terminal
+cd <repo-root> && npm run publish:local
 
 # 1. Scaffold the solution
 dotnet new netvue-app -n Contoso.Billing -o ../Contoso.Billing
 cd ../Contoso.Billing
-npm link "<repo-root>\packages\js\netvue-client" --prefix Contoso.Billing.Client
 dotnet build Contoso.Billing.slnx
 
 # 2. Add a plugin — no parameters needed, it references NetVue.Core by
 #    package id. It just has to land directly under plugins/.
 dotnet new netvue-plugin -n Reports -o plugins/Reports
-npm link "<repo-root>\packages\js\netvue-plugin-sdk" --prefix plugins/Reports/client
 dotnet build plugins/Reports/Reports.csproj
 
 # 3. Run — the host discovers plugins/Reports/ at startup

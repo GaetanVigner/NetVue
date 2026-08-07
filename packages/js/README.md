@@ -88,42 +88,32 @@ either plugin's `client/vite.config.ts`, for a concrete example.
 
 ## Local development (current setup)
 
-No real registry yet, so these are consumed via `npm link`, once per
-machine:
+No real registry yet, so these are served from a local Verdaccio registry
+(`tools/verdaccio/`, see the repo root [README](../../README.md)) instead of
+`npmjs.org`. Once the `@netvue` scope is registered in this machine's global
+npm config (a one-time `npm config set @netvue:registry http://127.0.0.1:4873
+--location=global`) and the registry is running (`npm run registry` from the
+repo root), **any** `npm install` — in this repo, a scaffolded sample, or a
+project scaffolded entirely outside this repo — resolves `@netvue/client`
+and `@netvue/plugin-sdk` normally, no per-project step needed.
+
+After editing a package's source, republish it so consumers pick up the
+change:
 
 ```bash
-cd packages/js/netvue-plugin-sdk && npm install && npm run build && npm link
-cd packages/js/netvue-client && npm install && npm link @netvue/plugin-sdk && npm run build && npm link
+npm run publish:local   # from the repo root — builds + republishes both packages
 ```
 
-Then, in any Client/plugin-client project (including one scaffolded outside
-this repo) that already declares these as normal dependencies in
-`package.json`, link by **folder path**, not package name — as the *first*
-install step, before any plain `npm install`:
-
-```bash
-npm link "<repo-root>\packages\js\netvue-client"
-# plugin clients link plugin-sdk instead:
-npm link "<repo-root>\packages\js\netvue-plugin-sdk"
-```
-
-(`npm link <package-name>` looks tempting, but on current npm it tries a
-registry lookup first and 404s for an unpublished scoped package — `npm
-link <path>` skips that and resolves everything else in `package.json`
-normally in the same pass.) Once linked this way, the link is recorded in
-`package-lock.json`, so a later plain `npm install` (a teammate cloning the
-scaffold, CI) doesn't break it. `npm link` only changes *resolution* — the
-scaffold still declares the packages normally in `dependencies`, same as a
-real registry install would. After editing a package's source, `npm run
-build` (or `npm run dev` for a watch build) inside it — linked consumers
-resolve through its `dist/`, which isn't rebuilt automatically.
+Then `npm install` (or delete `node_modules` first for a clean pull) in
+whatever project consumes them.
 
 ## Switching to a real registry later
 
-Drop the `npm link` steps and `npm install` normally once these are
-published — nothing in a scaffolded `package.json` needs to change, since
-`npm link` never changes what's declared in `dependencies`, only how it
-resolves locally.
+Stop the local registry and remove the `@netvue:registry` override (`npm
+config delete @netvue:registry --location=global`), then publish for real —
+nothing in a scaffolded `package.json` needs to change, since it always
+declared these as normal `dependencies`; only where they resolved from was
+ever local-only.
 
 ## Tests
 

@@ -70,10 +70,10 @@
 >   *anything* beyond vue/vue-router across the shell/plugin boundary.
 >
 > To run: `dotnet build` the Client, then the App, then every plugin project
-> under `plugins/` (in that order — see "Running it" for why; a plugin
-> built for the first time also needs `npm link` — see "Local development"
-> in `packages/js/README.md` — before its own `dotnet build` can succeed),
-> then `dotnet run --project NetVueTemplate.Demo.App --no-build`.
+> under `plugins/` (in that order — see "Running it" for why; the local npm
+> registry needs to be running first — see "Local development" in
+> `packages/js/README.md`), then
+> `dotnet run --project NetVueTemplate.Demo.App --no-build`.
 
 A Photino.NET + Vue 3 desktop shell with a runtime plugin system: drop a built
 plugin folder into `plugins/`, restart the app, and its C# services, routes
@@ -99,7 +99,7 @@ plumbing above live in the `NetVue.Core`/`NetVue.Host` NuGet packages and
 `@netvue/client`/`@netvue/plugin-sdk` npm packages — this demo just
 references them, the same way a real `netvue-app` scaffold does. See
 `packages/dotnet/README.md` and `packages/js/README.md` in the
-NetVueTemplate repo for the one-time local-feed/`npm link` setup.
+NetVueTemplate repo for the one-time local NuGet feed / npm registry setup.
 
 ## Running it
 

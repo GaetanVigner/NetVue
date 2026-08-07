@@ -6,8 +6,8 @@ namespace NetVue.Host;
 public sealed class NetVueHostOptions
 {
     /// <summary>
-    /// Customize the window beyond what Window.config specifies (or set it up
-    /// entirely, if there's no Window.config next to the app's executable) —
+    /// Customize the window beyond what Window.json specifies (or set it up
+    /// entirely, if there's no Window.json next to the app's executable) —
     /// runs after the file, if any, has already been bound, so anything set
     /// here always wins for this run:
     /// <code>

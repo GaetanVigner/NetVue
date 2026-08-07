@@ -1,0 +1,30 @@
+# Local npm registry for @netvue/* packages, used only during local development of
+# NetVueTemplate itself (mirrors artifacts/nuget, the local NuGet feed for NetVue.Core /
+# NetVue.Host). Scaffolded apps/plugins never see this — it's how THIS repo's own
+# templates/samples resolve @netvue/client and @netvue/plugin-sdk without them being
+# published to the real npm registry yet.
+#
+# Start: npm run registry   (from the repo root)
+# Publish after a change:  npm run publish:local   (from the repo root)
+
+storage: ../../artifacts/npm-registry-storage
+
+# No uplinks on purpose: only the @netvue:registry line in the user's global .npmrc
+# routes requests here, so this process is only ever asked for @netvue/* packages —
+# everything else (vue, vite, etc.) still resolves from the real npm registry directly.
+uplinks: {}
+
+packages:
+  '@netvue/*':
+    access: $all
+    publish: $all
+    unpublish: $all
+
+  '**':
+    access: $all
+    publish: $authenticated
+    unpublish: $authenticated
+
+listen: 127.0.0.1:4873
+
+log: { type: stdout, format: pretty, level: warn }

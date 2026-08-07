@@ -8,7 +8,7 @@
 
 	<PropertyGroup>
 		<PackageId>NetVue.Host</PackageId>
-		<Version>0.2.0</Version>
+		<Version>0.2.1</Version>
 		<Description>Photino + Kestrel host for a NetVue app: plugin discovery, manifest writing, the startup-status and plugin-API endpoints, window creation.</Description>
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 		<PackageOutputPath>$(MSBuildThisFileDirectory)..\..\..\artifacts\nuget</PackageOutputPath>

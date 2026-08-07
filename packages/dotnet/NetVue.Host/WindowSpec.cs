@@ -2,7 +2,7 @@ namespace NetVue.Host;
 
 /// <summary>
 /// Everything about the main window's appearance/placement — bound from
-/// Window.config (see <see cref="WindowConfigLoader"/>) and/or set in code
+/// Window.json (see <see cref="WindowConfigLoader"/>) and/or set in code
 /// via <see cref="NetVueHostOptions.ConfigureWindow"/>, which always wins
 /// for whatever it touches since it runs after the file is bound.
 ///
@@ -10,7 +10,7 @@ namespace NetVue.Host;
 /// library: <see cref="NetVueHost.Run"/> resolves this against whichever
 /// <see cref="IWindowRuntime"/> is active (<see cref="PhotinoWindowRuntime"/>
 /// today) through an internal adapter, so swapping the underlying library
-/// later changes neither this type nor the Window.config file format.
+/// later changes neither this type nor the Window.json file format.
 /// </summary>
 public sealed class WindowSpec
 {

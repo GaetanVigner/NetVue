@@ -57,8 +57,9 @@ normal `<PackageReference Include="NetVue.Core" .../>`, resolved by a
 machine-registered local NuGet source (see `packages/dotnet/README.md` in
 the NetVueTemplate repo for the one-time setup) — nothing project-local to
 keep in sync, and it works regardless of the host app's actual name or
-exactly where this plugin sits on disk. The client side works the same way
-via `npm link` for `@netvue/plugin-sdk` (see `packages/js/README.md`).
+exactly where this plugin sits on disk. The client side works the same way,
+resolving `@netvue/plugin-sdk` through the local npm registry (see
+`packages/js/README.md`).
 
 The one thing that does matter: this project must physically live directly
 under `plugins/<name>/` for `PluginLoader`'s *runtime* scan to find it — that

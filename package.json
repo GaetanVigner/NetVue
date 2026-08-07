@@ -1,0 +1,13 @@
+{
+  "name": "netvuetemplate-repo-tools",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Repo-local tooling only — not a published package. Runs/publishes to the local Verdaccio registry that templates/samples use to resolve @netvue/client and @netvue/plugin-sdk before they're published for real.",
+  "scripts": {
+    "registry": "verdaccio --config tools/verdaccio/config.yaml",
+    "publish:local": "node tools/verdaccio/publish-local.mjs"
+  },
+  "devDependencies": {
+    "verdaccio": "^6.0.5"
+  }
+}
