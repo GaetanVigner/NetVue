@@ -35,17 +35,17 @@ startup.
 - **client/src/index.ts** is the actual entry point the host app
   `import()`s at startup (must build to `client/dist/index.js` — see
   `ClientEntryScript` in PluginModule.cs). Its default export receives a
-  `PluginHost` (from `@netvue/plugin-sdk`) and is where routes/extensions
+  `PluginHost` (from `@GaetanVigner/plugin-sdk`) and is where routes/extensions
   are registered for real, via `host.addRoute(...)` and
   `host.registerExtension(...)`.
 - **client/vite.config.ts** uses `netVuePlugin()` from
-  `@netvue/plugin-sdk/vite-plugin`, which builds this project in library
+  `@GaetanVigner/plugin-sdk/vite-plugin`, which builds this project in library
   mode and marks `vue`/`vue-router` external — kept out of this plugin's
   own bundle so it runs on the host's exact same instance instead of a
   second copy, required for `provide`/`inject`/reactivity to work across
   the boundary. The bare `import ... from "vue"` this leaves in the built
   output resolves at runtime via an import map the host app's own
-  `@netvue/client` vite plugin injects (see "Sharing vue/vue-router with
+  `@GaetanVigner/client` vite plugin injects (see "Sharing vue/vue-router with
   plugins" in the host app's README) — not via Rollup's `output.globals`,
   which only works for UMD/IIFE output, not the ES format used here.
 - Vue SFC `<style>` blocks (and any imported CSS) build to a separate
@@ -66,7 +66,7 @@ machine-registered local NuGet source (see `packages/dotnet/README.md` in
 the NetVueTemplate repo for the one-time setup) — nothing project-local to
 keep in sync, and it works regardless of the host app's actual name or
 exactly where this plugin sits on disk. The client side works the same way,
-resolving `@netvue/plugin-sdk` through the local npm registry (see
+resolving `@GaetanVigner/plugin-sdk` through the local npm registry (see
 `packages/js/README.md`).
 
 The one thing that does matter: this project must physically live directly

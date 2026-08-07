@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CardList } from '@netvue/client'
+import { CardList } from '@GaetanVigner/client'
 </script>
 
 <template>

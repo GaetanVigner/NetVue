@@ -51,7 +51,7 @@
 > - **Startup progress bar** — `Weather` and `Calculator` each override
 >   `IAppModule.InitializeAsync` with an `await Task.Delay(...)` (2.5s and
 >   1.2s), standing in for whatever a real plugin might actually be slow at.
->   The window opens immediately showing `@netvue/client`'s default
+>   The window opens immediately showing `@GaetanVigner/client`'s default
 >   loading screen, which visibly stalls while each plugin loads.
 > - **PrimeVue is pinned to the 4.x / `@primevue/themes` line deliberately** —
 >   PrimeVue 5 + `@primeuix/themes` requires registering for their new
@@ -66,7 +66,7 @@
 >   `netVue()`; each plugin's `vite.config.ts` passes a matching
 >   `extraExternal` to `netVuePlugin()`. Neither `extraGlobals`/`extraImports`
 >   nor `extraExternal` are PrimeVue-specific — they're the general
->   extension points `@netvue/client`/`@netvue/plugin-sdk` expose for sharing
+>   extension points `@GaetanVigner/client`/`@GaetanVigner/plugin-sdk` expose for sharing
 >   *anything* beyond vue/vue-router across the shell/plugin boundary.
 >
 > To run: `dotnet build` the Client, then the App, then every plugin project
@@ -88,7 +88,7 @@ and UI show up — no changes to this solution required.
   under `wwwroot/plugins/<name>/`, and writes `wwwroot/manifest.json`
   describing what was found.
 - **NetVueTemplate.Demo.Client** — the Vue shell. `main.ts` calls
-  `createNetVueClient(...)` (from the `@netvue/client` npm package), which
+  `createNetVueClient(...)` (from the `@GaetanVigner/client` npm package), which
   fetches `manifest.json` and dynamically `import()`s each plugin's entry
   script, handing it a small `PluginHost` (`addRoute`, `registerExtension`,
   `overrideComponent`, `getExtensions`) so the plugin can wire itself into
@@ -96,7 +96,7 @@ and UI show up — no changes to this solution required.
 
 The plugin contracts (`IAppModule`, `ModuleRoute`, ...) and the framework
 plumbing above live in the `NetVue.Core`/`NetVue.Host` NuGet packages and
-`@netvue/client`/`@netvue/plugin-sdk` npm packages — this demo just
+`@GaetanVigner/client`/`@GaetanVigner/plugin-sdk` npm packages — this demo just
 references them, the same way a real `netvue-app` scaffold does. See
 `packages/dotnet/README.md` and `packages/js/README.md` in the
 NetVueTemplate repo for the one-time local NuGet feed / npm registry setup.
@@ -160,7 +160,7 @@ with the shell.
 
 ## Menu, cards, modals, and event hooks
 
-`@netvue/client` ships two families of mechanism for a plugin to add UI
+`@GaetanVigner/client` ships two families of mechanism for a plugin to add UI
 without the shell knowing about it in advance. This demo currently only
 exercises the second family — worth knowing if you go looking for the
 first:

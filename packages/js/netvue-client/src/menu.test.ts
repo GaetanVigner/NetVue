@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import type { MenuEntry } from '@netvue/plugin-sdk'
+import type { MenuEntry } from '@GaetanVigner/plugin-sdk'
 
 async function freshMenu() {
   vi.resetModules()

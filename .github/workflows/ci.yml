@@ -42,7 +42,7 @@ jobs:
           if-no-files-found: error
 
   npm-packages:
-    name: npm packages (@netvue/client / @netvue/plugin-sdk)
+    name: npm packages (@GaetanVigner/client / @GaetanVigner/plugin-sdk)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -51,28 +51,28 @@ jobs:
         with:
           node-version: "lts/*"
 
-      # Root-level npm workspace — @netvue/client resolves @netvue/plugin-sdk via a
+      # Root-level npm workspace — @GaetanVigner/client resolves @GaetanVigner/plugin-sdk via a
       # workspace symlink, not a registry, so this needs no local Verdaccio instance.
       # See packages/js/README.md.
       - run: npm install
 
       - name: Build plugin-sdk
-        run: npm run build --workspace=@netvue/plugin-sdk
+        run: npm run build --workspace=@GaetanVigner/plugin-sdk
 
       - name: Test plugin-sdk
-        run: npm test --workspace=@netvue/plugin-sdk
+        run: npm test --workspace=@GaetanVigner/plugin-sdk
 
       - name: Build client (depends on plugin-sdk's dist/)
-        run: npm run build --workspace=@netvue/client
+        run: npm run build --workspace=@GaetanVigner/client
 
       - name: Test client
-        run: npm test --workspace=@netvue/client
+        run: npm test --workspace=@GaetanVigner/client
 
       - name: Pack tarballs
         run: |
           mkdir -p artifacts-npm
-          npm pack --workspace=@netvue/plugin-sdk --pack-destination artifacts-npm
-          npm pack --workspace=@netvue/client --pack-destination artifacts-npm
+          npm pack --workspace=@GaetanVigner/plugin-sdk --pack-destination artifacts-npm
+          npm pack --workspace=@GaetanVigner/client --pack-destination artifacts-npm
 
       - uses: actions/upload-artifact@v4
         with:

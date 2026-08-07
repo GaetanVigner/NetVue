@@ -1,4 +1,4 @@
-import type { EventHandler } from '@netvue/plugin-sdk'
+import type { EventHandler } from '@GaetanVigner/plugin-sdk'
 
 interface HookEntry {
   handler: EventHandler

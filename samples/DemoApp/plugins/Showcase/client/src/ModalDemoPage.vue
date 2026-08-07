@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
-import type { PluginHost } from '@netvue/plugin-sdk'
+import type { PluginHost } from '@GaetanVigner/plugin-sdk'
 import ExampleModal from './ExampleModal.vue'
 
 // Passed in by index.ts's wrapper — see its comment for why a plain prop
-// instead of importing @netvue/client directly (this project only depends
-// on @netvue/plugin-sdk, matching every other plugin's package boundary).
+// instead of importing @GaetanVigner/client directly (this project only depends
+// on @GaetanVigner/plugin-sdk, matching every other plugin's package boundary).
 const props = defineProps<{ host: PluginHost }>()
 </script>
 

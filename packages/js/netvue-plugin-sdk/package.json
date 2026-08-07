@@ -1,5 +1,5 @@
 {
-  "name": "@netvue/plugin-sdk",
+  "name": "@GaetanVigner/plugin-sdk",
   "version": "0.1.0",
   "private": false,
   "publishConfig": {
@@ -9,6 +9,9 @@
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

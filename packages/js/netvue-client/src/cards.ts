@@ -1,4 +1,4 @@
-import type { CardEntry } from '@netvue/plugin-sdk'
+import type { CardEntry } from '@GaetanVigner/plugin-sdk'
 
 // listName -> (id -> entry). Unlike menu entries, a card's id only has to be
 // unique within its own list — two different lists can reuse the same id

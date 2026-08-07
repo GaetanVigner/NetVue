@@ -35,11 +35,11 @@ startup.
 - **client/src/index.ts** is the actual entry point the host app
   `import()`s at startup (must build to `client/dist/index.js` — see
   `ClientEntryScript` in PluginModule.cs). Its default export receives a
-  `PluginHost` (from `@netvue/plugin-sdk`) and is where routes/extensions
+  `PluginHost` (from `@GaetanVigner/plugin-sdk`) and is where routes/extensions
   are registered for real, via `host.addRoute(...)` and
   `host.registerExtension(...)`.
 - **client/vite.config.ts** uses `netVuePlugin()` from
-  `@netvue/plugin-sdk/vite-plugin`, which builds in library mode and marks
+  `@GaetanVigner/plugin-sdk/vite-plugin`, which builds in library mode and marks
   `vue`/`vue-router` external, resolved at runtime against the host's own
   instance (see `NetVueTemplate.Demo.Client/src/main.ts`). This plugin also
   passes `extraExternal` for the specific `primevue/*` components it uses
@@ -58,7 +58,7 @@ machine-registered local NuGet source (see `packages/dotnet/README.md` in
 the NetVueTemplate repo for the one-time setup) — nothing project-local to
 keep in sync, and it works regardless of the host app's actual name or
 exactly where this plugin sits on disk. The client side works the same way,
-resolving `@netvue/plugin-sdk` through the local npm registry (see
+resolving `@GaetanVigner/plugin-sdk` through the local npm registry (see
 `packages/js/README.md`).
 
 The one thing that does matter: this project must physically live directly

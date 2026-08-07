@@ -1,4 +1,4 @@
-import type { MenuEntry } from '@netvue/plugin-sdk'
+import type { MenuEntry } from '@GaetanVigner/plugin-sdk'
 
 // category -> (id -> entry). The Map IS the "dictionary of category to
 // entries" — created on the fly, first registration into a new category

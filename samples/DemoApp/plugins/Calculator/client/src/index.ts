@@ -1,8 +1,8 @@
 import './main.css'
 import CalculatorCard from './CalculatorCard.vue'
-import type { PluginHost } from '@netvue/plugin-sdk'
+import type { PluginHost } from '@GaetanVigner/plugin-sdk'
 
-// Loaded by the host app via `import(entryScript)` — see @netvue/client's
+// Loaded by the host app via `import(entryScript)` — see @GaetanVigner/client's
 // loader.ts. `host` gives this plugin controlled access to the host's
 // router and UI registries.
 export default function register(host: PluginHost): void {

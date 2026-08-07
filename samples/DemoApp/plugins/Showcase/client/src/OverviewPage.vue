@@ -18,7 +18,7 @@ import Card from 'primevue/card'
           <p class="text-surface-600">
             Built by <code class="text-sm">NetVueTemplate.Demo.Client</code>'s own
             <code class="text-sm">App.vue</code>, rendering <code class="text-sm">getMenu()</code>
-            from <code class="text-sm">@netvue/client</code> — a live category → entries
+            from <code class="text-sm">@GaetanVigner/client</code> — a live category → entries
             dictionary. This plugin is the only one that calls
             <code class="text-sm">host.registerMenuEntry(...)</code>, once per page below, all in
             one <code class="text-sm">"Showcase"</code> category.

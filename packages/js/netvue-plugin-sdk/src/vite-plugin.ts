@@ -7,7 +7,7 @@ import type { Plugin } from 'vite'
  * instead of a second copy — required for reactivity/provide-inject to work
  * across the shell/plugin boundary. The bare `import ... from "vue"` this
  * leaves in the output resolves at runtime via the host app's import map
- * (see @netvue/client's vite-plugin), not via Rollup's `output.globals`,
+ * (see @GaetanVigner/client's vite-plugin), not via Rollup's `output.globals`,
  * which only rewrites externals for UMD/IIFE output, not the ES format used
  * here.
  *
@@ -15,7 +15,7 @@ import type { Plugin } from 'vite'
  * shares beyond vue/vue-router — a UI library whose components use
  * inject() to read context the shell's own app.use(...) call provides, for
  * instance. Pair with a matching `extraImports` entry in the host app's own
- * `netVue()` call (see @netvue/client's vite-plugin) so the bare import
+ * `netVue()` call (see @GaetanVigner/client's vite-plugin) so the bare import
  * this leaves in the output actually resolves at runtime.
  */
 export function netVuePlugin(options?: { extraExternal?: string[] }): Plugin {
