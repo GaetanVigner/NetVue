@@ -58,7 +58,11 @@ NetVueTemplate.Templates`) — an alternative to `dotnet new install
 ./templates/App`/`./templates/Plugin` used for local template development.
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) builds all three
 package families (NuGet, npm, template pack) on every push/PR and uploads
-them as workflow artifacts — no publishing to a real registry yet.
+them as workflow artifacts. Pushing a `v*` tag additionally publishes all
+three to **GitHub Packages** (NuGet and npm, both scoped to this repo — npm
+packages had to move from `@netvue` to `@GaetanVigner` for this, since
+GitHub's npm registry only accepts scopes matching the repo owner) and
+creates a GitHub Release with every package attached.
 
 ## Install
 

@@ -111,3 +111,54 @@ jobs:
           name: template-pack
           path: artifacts/nuget/NetVueTemplate.Templates.*.nupkg
           if-no-files-found: error
+
+  release:
+    name: Publish to GitHub Packages + GitHub Release
+    needs: [nuget-packages, npm-packages, template-pack]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "lts/*"
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+
+      - name: Publish NuGet packages
+        run: |
+          dotnet nuget push "release-assets/nuget-packages/*.nupkg" \
+            --api-key ${{ secrets.GITHUB_TOKEN }} \
+            --source https://nuget.pkg.github.com/GaetanVigner/index.json \
+            --skip-duplicate
+          dotnet nuget push "release-assets/template-pack/*.nupkg" \
+            --api-key ${{ secrets.GITHUB_TOKEN }} \
+            --source https://nuget.pkg.github.com/GaetanVigner/index.json \
+            --skip-duplicate
+
+      - name: Publish npm packages
+        run: |
+          echo "//npm.pkg.github.com/:_authToken=${{ secrets.GITHUB_TOKEN }}" > ~/.npmrc
+          echo "@GaetanVigner:registry=https://npm.pkg.github.com" >> ~/.npmrc
+          for f in release-assets/npm-packages/*.tgz; do
+            npm publish "$f"
+          done
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-assets/nuget-packages/*.nupkg
+            release-assets/npm-packages/*.tgz
+            release-assets/template-pack/*.nupkg
