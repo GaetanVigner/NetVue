@@ -150,8 +150,18 @@ jobs:
         run: |
           echo "//npm.pkg.github.com/:_authToken=${{ secrets.GITHUB_TOKEN }}" > ~/.npmrc
           echo "@GaetanVigner:registry=https://npm.pkg.github.com" >> ~/.npmrc
+          # Mirrors --skip-duplicate on the NuGet step above: re-running a
+          # release must be idempotent. This job publishes NuGet first, so a
+          # failure here leaves a tag half-released — the packages pushed, the
+          # GitHub Release never created — and the only way out was to burn a
+          # version number. Anything OTHER than an already-published version
+          # is still fatal.
           for f in release-assets/npm-packages/*.tgz; do
-            npm publish "$f"
+            if ! output=$(npm publish "$f" 2>&1); then
+              echo "$output"
+              echo "$output" | grep -q "cannot publish over" || exit 1
+              echo "already published, skipping: $f"
+            fi
           done
 
       - name: Create GitHub Release
