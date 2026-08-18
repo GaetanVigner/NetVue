@@ -20,10 +20,28 @@ namespace NetVue.Core;
 /// <param name="Key">Stable identifier, also the tab's value in the UI. Prefix with the plugin name to avoid collisions.</param>
 /// <param name="Label">Tab label shown to the operator.</param>
 /// <param name="Fields">Editors to render, in order.</param>
+/// <param name="Category">
+/// Top-level tab this section belongs under — "Paiement", "Fidélité",
+/// "Impression". Null leaves the section at the top level, which is what every
+/// section did before this existed.
+///
+/// It belongs to the plugin, not to the host: once several plugins cover one
+/// concern (three card terminals, two loyalty providers), a flat list of tabs
+/// named after plugins is unusable, and the host cannot group them because it
+/// does not know what any of them are for. Grouping is a fact about the
+/// plugin, so the plugin states it.
+/// </param>
+/// <param name="Group">
+/// Optional second level inside <paramref name="Category"/>, for the case
+/// where one category holds several implementations — "Nepting" and "Yavin"
+/// under "Paiement". Null renders the section directly in its category.
+/// </param>
 public sealed record PluginSettingsSection(
     string Key,
     string Label,
-    IReadOnlyList<PluginSettingField> Fields);
+    IReadOnlyList<PluginSettingField> Fields,
+    string? Category = null,
+    string? Group = null);
 
 /// <summary>
 /// One editable setting. <paramref name="Key"/> is the key in the host app's

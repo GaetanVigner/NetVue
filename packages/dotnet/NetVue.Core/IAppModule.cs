@@ -80,6 +80,44 @@ public interface IAppModule
     IReadOnlyList<PluginSettingsSection> GetSettingsSections() => [];
 
     /// <summary>
+    /// Plugins this one needs in order to work, by <see cref="Name"/>.
+    /// Defaults to none.
+    ///
+    /// The case this exists for: one plugin lays the groundwork for a concern —
+    /// a loyalty parent that owns the contract, the registry and the account
+    /// screen — and others implement it for a specific provider. The children
+    /// are meaningless without the parent, and installing them alone should
+    /// say so rather than half-work.
+    ///
+    /// A plugin whose requirements are missing is SKIPPED with a reported
+    /// reason, not fatal. These appliances are updated remotely and a partial
+    /// deployment must not leave one unable to start: a kiosk that boots
+    /// missing a payment method can still be fixed from the management screen,
+    /// one that refuses to boot needs someone on site.
+    /// </summary>
+    IReadOnlyList<string> RequiredPlugins => [];
+
+    /// <summary>
+    /// Whether this plugin can actually do its job right now — a printer is
+    /// present, the card terminal answers, the remote API responds.
+    ///
+    /// Distinct from <see cref="InitializeAsync"/>, which runs once at startup
+    /// and says whether the plugin LOADED. This is asked repeatedly afterwards,
+    /// because the answer changes: a paper roll empties mid-service and a
+    /// terminal gets unplugged. The host uses it to decide whether to offer the
+    /// plugin at all.
+    ///
+    /// Must not throw and must not block for long — the host may call it while
+    /// an operator waits on a settings screen. Anything slow or uncertain
+    /// should answer <see cref="PluginHealth.Unknown"/>; see that method for
+    /// why unknown is treated as usable rather than as a failure.
+    ///
+    /// Defaults to Unknown, so a plugin written before this contract existed
+    /// keeps working untouched.
+    /// </summary>
+    Task<PluginHealth> CheckHealthAsync() => Task.FromResult(PluginHealth.Unknown());
+
+    /// <summary>
     /// Register this plugin's backend endpoints, one handler per verb and
     /// sub-path, each reachable at /api/{this plugin's folder name}/{subPath}:
     ///
