@@ -103,3 +103,91 @@ internal sealed class AttributedPostModule : IAppModule
     [PluginApi("submit", Method = "POST")]
     public object? Submit(PluginApiRequest request) => request.ReadJson<Payload>()?.Message;
 }
+
+/// <summary>A plugin that lays the groundwork for a concern — the "Loyalty" case.</summary>
+public sealed class ParentModule : IAppModule
+{
+    public static readonly List<string> InitOrder = [];
+
+    public string Name => "Parent";
+    public string ClientEntryScript => "index.js";
+    public IReadOnlyList<ModuleRoute> GetRoutes() => [];
+    public void ConfigureServices(IServiceCollection services) { }
+
+    public Task InitializeAsync()
+    {
+        InitOrder.Add(Name);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>A provider-specific implementation that is meaningless without its parent.</summary>
+public sealed class ChildModule : IAppModule
+{
+    public string Name => "Child";
+    public string ClientEntryScript => "index.js";
+    public IReadOnlyList<string> RequiredPlugins => ["Parent"];
+    public IReadOnlyList<ModuleRoute> GetRoutes() => [];
+    public void ConfigureServices(IServiceCollection services) { }
+
+    public Task InitializeAsync()
+    {
+        ParentModule.InitOrder.Add(Name);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>Requires something nobody installed.</summary>
+public sealed class OrphanModule : IAppModule
+{
+    public string Name => "Orphan";
+    public string ClientEntryScript => "index.js";
+    public IReadOnlyList<string> RequiredPlugins => ["NotInstalled"];
+    public IReadOnlyList<ModuleRoute> GetRoutes() => [];
+    public void ConfigureServices(IServiceCollection services) { }
+}
+
+/// <summary>Reports itself unusable, so the host can decline to offer it.</summary>
+public sealed class UnhealthyModule : IAppModule
+{
+    public string Name => "Unhealthy";
+    public string ClientEntryScript => "index.js";
+    public IReadOnlyList<ModuleRoute> GetRoutes() => [];
+    public void ConfigureServices(IServiceCollection services) { }
+
+    public Task<PluginHealth> CheckHealthAsync() =>
+        Task.FromResult(PluginHealth.Unavailable("Plus de papier."));
+}
+
+/// <summary>Categorised settings, the tab/sub-tab case.</summary>
+public sealed class CategorisedSettingsModule : IAppModule
+{
+    public string Name => "Categorised";
+    public string ClientEntryScript => "index.js";
+    public IReadOnlyList<ModuleRoute> GetRoutes() => [];
+    public void ConfigureServices(IServiceCollection services) { }
+
+    public IReadOnlyList<PluginSettingsSection> GetSettingsSections() =>
+    [
+        new PluginSettingsSection("nepting", "Nepting", [], Category: "Paiement", Group: "Terminaux"),
+    ];
+}
+
+/// <summary>Half of a dependency cycle — a misconfiguration that must not crash startup.</summary>
+public sealed class CycleAModule : IAppModule
+{
+    public string Name => "CycleA";
+    public string ClientEntryScript => "index.js";
+    public IReadOnlyList<string> RequiredPlugins => ["CycleB"];
+    public IReadOnlyList<ModuleRoute> GetRoutes() => [];
+    public void ConfigureServices(IServiceCollection services) { }
+}
+
+public sealed class CycleBModule : IAppModule
+{
+    public string Name => "CycleB";
+    public string ClientEntryScript => "index.js";
+    public IReadOnlyList<string> RequiredPlugins => ["CycleA"];
+    public IReadOnlyList<ModuleRoute> GetRoutes() => [];
+    public void ConfigureServices(IServiceCollection services) { }
+}

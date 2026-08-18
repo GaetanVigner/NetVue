@@ -41,10 +41,19 @@ public static class PluginLoader
         // plugins becomes a real problem, this loop is the place to
         // parallelize — IAppModule.InitializeAsync being real async is what
         // makes that safe to do later without further contract changes.
+        // PASS 1 — instantiate everything, initialise nothing.
+        //
+        // Dependencies cannot be checked while loading, because a plugin's
+        // RequiredPlugins names other MODULES and a module's name is only known
+        // once its assembly is loaded. Checking as we went would accept or
+        // reject a child depending on whether its folder happened to sort
+        // before its parent, which is not a property anyone should have to
+        // reason about.
+        var candidates = new List<(string FolderName, string PluginDir, IAppModule Module)>();
         foreach (var pluginDir in pluginDirs)
         {
             var folderName = Path.GetFileName(pluginDir);
-            var (module, failureReason) = await TryLoadModuleAsync(pluginDir, services);
+            var (module, failureReason) = TryInstantiateModule(pluginDir);
 
             if (module is null)
             {
@@ -54,17 +63,117 @@ public static class PluginLoader
                 continue;
             }
 
-            progress?.Report($"Loaded {module.Name}");
+            candidates.Add((folderName, pluginDir, module));
+        }
 
-            var clientDistPath = Path.Combine(pluginDir, "client", "dist");
-            loaded.Add(new LoadedPlugin(folderName, module, clientDistPath));
+        // PASS 2 — initialise parents before children, skipping anything whose
+        // requirements are absent.
+        var present = candidates.Select(c => c.Module.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (folderName, pluginDir, module) in OrderByDependency(candidates))
+        {
+            var missing = module.RequiredPlugins.Where(r => !present.Contains(r)).ToList();
+            if (missing.Count > 0)
+            {
+                // Skipped, never fatal: these appliances are updated remotely,
+                // and a partial deployment must not leave one unable to start.
+                // A kiosk missing a payment method can still be repaired from
+                // its own management screen; one that refuses to boot needs
+                // someone on site.
+                progress?.Report($"{folderName}: requires {string.Join(", ", missing)}, not installed");
+                continue;
+            }
+
+            try
+            {
+                // Before InitializeAsync, so a plugin that needs a host service
+                // to decide *whether* to register itself has it available there.
+                if (services is not null)
+                {
+                    module.UseServices(services);
+                }
+
+                await module.InitializeAsync();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"'{module.Name}'.InitializeAsync() threw: {ex.Message}");
+                progress?.Report($"{folderName}: failed to initialize");
+                continue;
+            }
+
+            progress?.Report($"Loaded {module.Name}");
+            loaded.Add(new LoadedPlugin(folderName, module, Path.Combine(pluginDir, "client", "dist")));
         }
 
         return loaded;
     }
 
-    private static async Task<(IAppModule? Module, string? FailureReason)> TryLoadModuleAsync(
-        string pluginDir, IServiceProvider? services)
+    /// <summary>
+    /// Parents before children, so a child can rely on whatever its parent
+    /// registered during InitializeAsync.
+    ///
+    /// A depth-first walk rather than a strict topological sort, because it has
+    /// to survive input a sort would choke on: a cycle (A needs B, B needs A),
+    /// and a requirement naming a plugin that is not installed. Both are
+    /// tolerated here by emitting the plugin anyway — the missing-requirement
+    /// check in the caller decides whether it actually runs, and a cycle
+    /// degrades to an arbitrary but stable order rather than an exception
+    /// during startup.
+    /// </summary>
+    internal static List<(string FolderName, string PluginDir, IAppModule Module)> OrderByDependency(
+        List<(string FolderName, string PluginDir, IAppModule Module)> candidates)
+    {
+        var byName = new Dictionary<string, (string FolderName, string PluginDir, IAppModule Module)>(
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var candidate in candidates)
+        {
+            byName.TryAdd(candidate.Module.Name, candidate);
+        }
+
+        var ordered = new List<(string FolderName, string PluginDir, IAppModule Module)>(candidates.Count);
+        var emitted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var visiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void Visit((string FolderName, string PluginDir, IAppModule Module) candidate)
+        {
+            var name = candidate.Module.Name;
+            // `visiting` is the cycle guard: without it A -> B -> A recurses
+            // until the stack runs out, and a crash at startup is a far worse
+            // outcome than an unspecified order.
+            if (!emitted.Add(name) || !visiting.Add(name))
+            {
+                return;
+            }
+
+            foreach (var required in candidate.Module.RequiredPlugins)
+            {
+                if (byName.TryGetValue(required, out var parent))
+                {
+                    Visit(parent);
+                }
+            }
+
+            visiting.Remove(name);
+            ordered.Add(candidate);
+        }
+
+        foreach (var candidate in candidates)
+        {
+            Visit(candidate);
+        }
+
+        return ordered;
+    }
+
+    /// <summary>
+    /// Loads and instantiates a plugin's module WITHOUT initialising it.
+    ///
+    /// The split matters: LoadAllAsync has to know every module's Name before
+    /// it can honour RequiredPlugins, and a name is only knowable once the
+    /// assembly is loaded. Initialising here would run children before their
+    /// parents whenever the filesystem happened to list them first.
+    /// </summary>
+    private static (IAppModule? Module, string? FailureReason) TryInstantiateModule(string pluginDir)
     {
         var binDir = Path.Combine(pluginDir, "bin");
         if (!Directory.Exists(binDir))
@@ -111,23 +220,6 @@ public static class PluginLoader
         {
             Console.Error.WriteLine($"Failed to load plugin from '{assemblyPath}': {ex.Message}");
             return (null, "failed to load");
-        }
-
-        try
-        {
-            // Before InitializeAsync, so a plugin that needs a host service to
-            // decide *whether* to register itself has it available there.
-            if (services is not null)
-            {
-                module.UseServices(services);
-            }
-
-            await module.InitializeAsync();
-        }
-        catch (Exception ex)
-        {
-            Console.Error.WriteLine($"'{module.Name}'.InitializeAsync() threw: {ex.Message}");
-            return (null, "failed to initialize");
         }
 
         return (module, null);

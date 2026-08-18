@@ -8,7 +8,7 @@
 
 	<PropertyGroup>
 		<PackageId>NetVue.Host</PackageId>
-		<Version>0.5.0</Version>
+		<Version>0.5.1</Version>
 		<Description>Photino + Kestrel host for a NetVue app: plugin discovery, manifest writing, the startup-status and plugin-API endpoints, window creation.</Description>
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 		<PackageOutputPath>$(MSBuildThisFileDirectory)..\..\..\artifacts\nuget</PackageOutputPath>
@@ -26,7 +26,7 @@
 		     assembly's code called it. -->
 		<PackageReference Include="Photino.NET" Version="3.2.3" />
 		<PackageReference Include="Photino.NET.Server" Version="3.0.11" />
-		<PackageReference Include="NetVue.Core" Version="0.4.0" />
+		<PackageReference Include="NetVue.Core" Version="0.4.1" />
 		<!-- For WindowConfigLoader's AddJsonFile/Bind — this is a plain class
 		     library, not the Web SDK, so none of these come implicitly the way
 		     they would in an ASP.NET Core project. -->
