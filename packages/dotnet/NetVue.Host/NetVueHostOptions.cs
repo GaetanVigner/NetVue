@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+
 namespace NetVue.Host;
 
 /// <summary>App-specific knobs for <see cref="NetVueHost.Run"/> — everything else about
@@ -26,4 +29,47 @@ public sealed class NetVueHostOptions
     /// <summary>Pass the app's own `string[] args` straight through — PhotinoServer parses
     /// a handful of its own flags out of these.</summary>
     public required string[] Args { get; init; }
+
+    /// <summary>
+    /// Register this app's own services — its Domain-to-Data composition
+    /// root — into the shared container every plugin's <c>ConfigureServices</c>
+    /// also contributes to. Invoked first, before any plugin has loaded, so
+    /// these registrations are exactly the ones available immediately; a
+    /// plugin registering, say, <c>IPaymentProvider</c> can itself depend on
+    /// (constructor-inject) anything registered here, and gets the SAME
+    /// singleton instance the app uses — nothing gets instantiated twice.
+    /// <code>
+    /// ConfigureServices = services => services.AddSingleton&lt;ICatalogRepository, InMemoryCatalogRepository&gt;(),
+    /// </code>
+    /// </summary>
+    public Action<IServiceCollection>? ConfigureServices { get; init; }
+
+    /// <summary>
+    /// Map this app's own backend endpoints directly on the real Kestrel
+    /// <see cref="WebApplication"/> — plain ASP.NET Core Minimal APIs
+    /// (MapGet/MapPost/etc. with normal JSON body binding), for an app whose
+    /// presentation layer lives in the App project itself rather than (or in
+    /// addition to) a plugin's <c>IAppModule.MapApi</c>. Invoked once, after
+    /// the startup-status and plugin catch-all routes are registered but
+    /// before the server starts serving — same ordering constraint as those:
+    /// routes added after <c>RunAsync()</c> don't take effect for an
+    /// already-running Kestrel instance.
+    ///
+    /// The <see cref="IServiceProvider"/> passed alongside the app resolves
+    /// against <see cref="ConfigureServices"/>'s registrations immediately,
+    /// and starts additionally resolving every plugin's registrations too
+    /// once discovery finishes (see <see cref="SwappableServiceProvider"/>).
+    /// NOTE: this is NOT `app.Services` (PhotinoServer builds and owns that
+    /// one before this hook ever runs, so it can't reflect plugin
+    /// registrations discovered afterward) — resolve explicitly from the
+    /// `services` parameter inside each handler body (so the lookup happens
+    /// per request, against whatever is current), not via a minimal-API
+    /// `[FromServices]` constructor-style parameter, which would silently
+    /// bind against `app.Services` instead:
+    /// <code>
+    /// ConfigureApi = (app, services) => app.MapGet("/api/catalog",
+    ///     () => services.GetRequiredService&lt;ICatalogRepository&gt;().GetCatalog()),
+    /// </code>
+    /// </summary>
+    public Action<WebApplication, IServiceProvider>? ConfigureApi { get; init; }
 }

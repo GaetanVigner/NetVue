@@ -2,13 +2,15 @@ namespace NetVue.Core;
 
 /// <summary>
 /// Attribute-based alternative to registering an endpoint via
-/// IAppModule.MapApi/IPluginApiBuilder.MapGet — put this directly on a
-/// public instance method shaped like
+/// IAppModule.MapApi/IPluginApiBuilder — put this directly on a public
+/// instance method shaped like
 /// <c>object? MethodName(IReadOnlyDictionary&lt;string, string&gt; query)</c>
-/// or <c>Task&lt;object?&gt; MethodName(...)</c> and it's wired up the same
-/// way automatically, reachable at /api/{plugin folder name}/{subPath}.
-/// Mix and match with MapApi freely — both populate the same registry (see
-/// IAppModule.HandleApiRequestAsync's default implementation).
+/// (or <c>object? MethodName(PluginApiRequest request)</c> when the handler
+/// needs the posted body; <c>Task&lt;object?&gt;</c> returns work for both)
+/// and it's wired up automatically, reachable at
+/// /api/{plugin folder name}/{subPath}. Mix and match with MapApi freely —
+/// both populate the same registry (see IAppModule.HandleApiRequestAsync's
+/// default implementation).
 ///
 /// Prefer this when each endpoint is naturally its own method (reads as a
 /// list of small "controller actions"); prefer MapApi when a handler needs
@@ -19,4 +21,11 @@ namespace NetVue.Core;
 public sealed class PluginApiAttribute(string subPath) : Attribute
 {
     public string SubPath { get; } = subPath;
+
+    /// <summary>
+    /// HTTP verb this endpoint answers, "GET" (the default) or "POST". A POST
+    /// handler almost always wants the <see cref="PluginApiRequest"/>
+    /// parameter shape so it can call <c>ReadJson&lt;T&gt;()</c>.
+    /// </summary>
+    public string Method { get; init; } = "GET";
 }

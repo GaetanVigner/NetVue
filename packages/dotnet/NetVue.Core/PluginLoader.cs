@@ -16,7 +16,16 @@ public sealed record LoadedPlugin(string FolderName, IAppModule Module, string C
 /// </summary>
 public static class PluginLoader
 {
-    public static async Task<IReadOnlyList<LoadedPlugin>> LoadAllAsync(string pluginsRoot, StartupProgress? progress = null)
+    /// <param name="pluginsRoot">Directory whose subfolders are scanned.</param>
+    /// <param name="progress">Optional startup-overlay reporter.</param>
+    /// <param name="services">
+    /// Handed to each module via <see cref="IAppModule.UseServices"/> before
+    /// its InitializeAsync — how a plugin resolves host services. Pass the
+    /// host's swappable provider, not a snapshot: plugins loaded later in this
+    /// same pass haven't registered theirs yet.
+    /// </param>
+    public static async Task<IReadOnlyList<LoadedPlugin>> LoadAllAsync(
+        string pluginsRoot, StartupProgress? progress = null, IServiceProvider? services = null)
     {
         var loaded = new List<LoadedPlugin>();
         if (!Directory.Exists(pluginsRoot))
@@ -35,7 +44,7 @@ public static class PluginLoader
         foreach (var pluginDir in pluginDirs)
         {
             var folderName = Path.GetFileName(pluginDir);
-            var (module, failureReason) = await TryLoadModuleAsync(pluginDir);
+            var (module, failureReason) = await TryLoadModuleAsync(pluginDir, services);
 
             if (module is null)
             {
@@ -54,7 +63,8 @@ public static class PluginLoader
         return loaded;
     }
 
-    private static async Task<(IAppModule? Module, string? FailureReason)> TryLoadModuleAsync(string pluginDir)
+    private static async Task<(IAppModule? Module, string? FailureReason)> TryLoadModuleAsync(
+        string pluginDir, IServiceProvider? services)
     {
         var binDir = Path.Combine(pluginDir, "bin");
         if (!Directory.Exists(binDir))
@@ -105,6 +115,13 @@ public static class PluginLoader
 
         try
         {
+            // Before InitializeAsync, so a plugin that needs a host service to
+            // decide *whether* to register itself has it available there.
+            if (services is not null)
+            {
+                module.UseServices(services);
+            }
+
             await module.InitializeAsync();
         }
         catch (Exception ex)

@@ -8,8 +8,8 @@
 
 	<PropertyGroup>
 		<PackageId>NetVue.Core</PackageId>
-		<Version>0.1.0</Version>
-		<Description>Plugin contracts (IAppModule), loader, and manifest/API-dispatch types shared by a NetVue host app and its plugins.</Description>
+		<Version>0.3.1</Version>
+		<Description>Plugin contracts (IAppModule), loader, provider registries, and manifest/API-dispatch types shared by a NetVue host app and its plugins.</Description>
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 		<PackageOutputPath>$(MSBuildThisFileDirectory)..\..\..\artifacts\nuget</PackageOutputPath>
 	</PropertyGroup>
