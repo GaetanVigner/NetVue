@@ -14,3 +14,17 @@ public sealed record PluginManifestEntry(
     // Null if the plugin's build produced no CSS. See loader.ts, which
     // injects a <link> for this when present.
     string? StyleSheet = null);
+
+/// <summary>
+/// Served at /plugin-settings, deliberately NOT folded into
+/// <see cref="PluginManifest"/>: manifest.json lists what the Vue shell must
+/// *load*, so a plugin with no client bundle at all — a printer driver, a
+/// payment terminal, a backend-only ads source — isn't in it. Those plugins
+/// still have settings an operator must be able to edit, so the schema needs
+/// a channel that doesn't depend on the plugin shipping UI. Different
+/// consumer (the management screen, not the plugin loader), different
+/// lifetime, different file.
+/// </summary>
+public sealed record PluginSettingsManifest(IReadOnlyList<PluginSettingsGroup> Plugins);
+
+public sealed record PluginSettingsGroup(string Plugin, IReadOnlyList<PluginSettingsSection> Sections);

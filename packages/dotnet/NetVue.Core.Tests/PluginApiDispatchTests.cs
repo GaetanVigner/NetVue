@@ -11,57 +11,56 @@ namespace NetVue.Core.Tests;
 /// </summary>
 public class PluginApiDispatchTests
 {
-    private static readonly IReadOnlyDictionary<string, string> EmptyQuery = new Dictionary<string, string>();
-
-    private static IReadOnlyDictionary<string, string> QueryWith(string value) =>
-        new Dictionary<string, string> { ["value"] = value };
+    private static Task<object?> Get(IAppModule module, string subPath, string? value = null) =>
+        module.HandleApiRequestAsync(PluginApiRequest.Get(
+            subPath,
+            value is null ? null : new Dictionary<string, string> { ["value"] = value }));
 
     [Fact]
     public async Task MapApi_DispatchesSyncHandler()
     {
-        IAppModule module = new MapApiModule();
-        var result = await module.HandleApiRequestAsync("sync", QueryWith("hello"));
+        var result = await Get(new MapApiModule(), "sync", "hello");
         Assert.Equal("hello", result);
     }
 
     [Fact]
     public async Task MapApi_DispatchesAsyncHandler()
     {
-        IAppModule module = new MapApiModule();
-        var result = await module.HandleApiRequestAsync("async", QueryWith("world"));
+        var result = await Get(new MapApiModule(), "async", "world");
         Assert.Equal("world", result);
     }
 
     [Fact]
     public async Task MapApi_UnmappedSubPath_ReturnsNull()
     {
-        IAppModule module = new MapApiModule();
-        var result = await module.HandleApiRequestAsync("nope", EmptyQuery);
-        Assert.Null(result);
+        Assert.Null(await Get(new MapApiModule(), "nope"));
+    }
+
+    // A sub-path comes off a URL; a 404 over capitalisation is never wanted.
+    [Fact]
+    public async Task MapApi_SubPathMatchIsCaseInsensitive()
+    {
+        Assert.Equal("hello", await Get(new MapApiModule(), "SYNC", "hello"));
     }
 
     [Fact]
     public async Task PluginApiAttribute_DispatchesSyncMethod()
     {
-        IAppModule module = new AttributedModule();
-        var result = await module.HandleApiRequestAsync("sync", QueryWith("hello"));
+        var result = await Get(new AttributedModule(), "sync", "hello");
         Assert.Equal("hello", result);
     }
 
     [Fact]
     public async Task PluginApiAttribute_DispatchesAsyncMethod()
     {
-        IAppModule module = new AttributedModule();
-        var result = await module.HandleApiRequestAsync("async", QueryWith("world"));
+        var result = await Get(new AttributedModule(), "async", "world");
         Assert.Equal("world", result);
     }
 
     [Fact]
     public async Task PluginApiAttribute_UnmappedSubPath_ReturnsNull()
     {
-        IAppModule module = new AttributedModule();
-        var result = await module.HandleApiRequestAsync("nope", EmptyQuery);
-        Assert.Null(result);
+        Assert.Null(await Get(new AttributedModule(), "nope"));
     }
 
     [Fact]
@@ -69,8 +68,8 @@ public class PluginApiDispatchTests
     {
         IAppModule module = new MixedModule();
 
-        Assert.Equal("from-mapapi", await module.HandleApiRequestAsync("viaMapApi", EmptyQuery));
-        Assert.Equal("from-attribute", await module.HandleApiRequestAsync("viaAttribute", EmptyQuery));
+        Assert.Equal("from-mapapi", await Get(module, "viaMapApi"));
+        Assert.Equal("from-attribute", await Get(module, "viaAttribute"));
     }
 
     [Fact]
@@ -78,6 +77,80 @@ public class PluginApiDispatchTests
     {
         IAppModule module = new BadSignatureModule();
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => module.HandleApiRequestAsync("bad", EmptyQuery));
+            () => Get(module, "bad"));
+    }
+
+    // --- POST ---
+
+    [Fact]
+    public async Task MapPost_DispatchesAndReadsTheJsonBody()
+    {
+        IAppModule module = new PostModule();
+
+        var result = await module.HandleApiRequestAsync(
+            PluginApiRequest.Post("echo", """{"message":"bonjour"}"""));
+
+        Assert.Equal("bonjour", result);
+    }
+
+    [Fact]
+    public async Task MapPost_DispatchesAsyncHandler()
+    {
+        IAppModule module = new PostModule();
+
+        var result = await module.HandleApiRequestAsync(
+            PluginApiRequest.Post("echoAsync", """{"message":"salut"}"""));
+
+        Assert.Equal("salut", result);
+    }
+
+    // Verb is part of the handler key, so the same sub-path can be both.
+    [Fact]
+    public async Task GetAndPost_OnTheSameSubPath_DispatchIndependently()
+    {
+        IAppModule module = new PostModule();
+
+        Assert.Equal("read", await Get(module, "resource"));
+        Assert.Equal("written", await module.HandleApiRequestAsync(PluginApiRequest.Post("resource", "{}")));
+    }
+
+    [Fact]
+    public async Task PostToAGetOnlySubPath_ReturnsNull()
+    {
+        IAppModule module = new MapApiModule();
+
+        Assert.Null(await module.HandleApiRequestAsync(PluginApiRequest.Post("sync", "{}")));
+    }
+
+    [Fact]
+    public async Task PluginApiAttribute_WithPostMethod_ReceivesTheRequest()
+    {
+        IAppModule module = new AttributedPostModule();
+
+        var result = await module.HandleApiRequestAsync(
+            PluginApiRequest.Post("submit", """{"message":"attribut"}"""));
+
+        Assert.Equal("attribut", result);
+    }
+
+    // --- PluginApiRequest.ReadJson ---
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("not json at all")]
+    public void ReadJson_ReturnsDefaultForAnEmptyOrMalformedBody(string body)
+    {
+        Assert.Null(PluginApiRequest.Post("x", body).ReadJson<Payload>());
+    }
+
+    // The shell posts camelCase, a plugin's record is PascalCase — neither
+    // side should have to annotate for that to line up.
+    [Fact]
+    public void ReadJson_MatchesPropertyNamesCaseInsensitively()
+    {
+        var payload = PluginApiRequest.Post("x", """{"MESSAGE":"criard"}""").ReadJson<Payload>();
+
+        Assert.Equal("criard", payload?.Message);
     }
 }

@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@GaetanVigner/client": "^0.1.0",
+    "@GaetanVigner/client": "^0.2.0",
     "@primevue/themes": "^4.5.4",
     "pinia": "^2.1.7",
     "primevue": "^4.5.5",

@@ -46,6 +46,26 @@ public sealed class PluginModule : IAppModule
     public object Divide(IReadOnlyDictionary<string, string> query) =>
         Calculate(query, static (a, b) => b != 0 ? a / b : null);
 
+    // Demonstrates MapPost: a query string can't carry a list, so "sum an
+    // arbitrary number of operands" needs a request body. Note the parameter
+    // shape — a POST handler takes the whole PluginApiRequest so it can call
+    // ReadJson<T>(), where a GET handler just takes the query dictionary.
+    public void MapApi(IPluginApiBuilder api)
+    {
+        api.MapPost("sum", request =>
+        {
+            var payload = request.ReadJson<SumRequest>();
+            if (payload?.Operands is null || payload.Operands.Count == 0)
+            {
+                return new { error = "operands must be a non-empty array" };
+            }
+
+            return new { operands = payload.Operands, result = payload.Operands.Sum() };
+        });
+    }
+
+    private sealed record SumRequest(List<double> Operands);
+
     private static object Calculate(IReadOnlyDictionary<string, string> query, Func<double, double, double?> op)
     {
         if (!double.TryParse(query.GetValueOrDefault("a"), out var a) ||

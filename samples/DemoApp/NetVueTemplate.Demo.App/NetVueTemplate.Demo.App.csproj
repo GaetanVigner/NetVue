@@ -21,7 +21,7 @@
 	<ItemGroup>
 		<!-- Pulls in plugin discovery, the startup-status/plugin-API endpoints, and
 		     window creation — see NetVueHost.Run in Program.cs. -->
-		<PackageReference Include="NetVue.Host" Version="0.2.1" />
+		<PackageReference Include="NetVue.Host" Version="0.5.0" />
 		<!-- Needed directly in THIS project (not just transitively via NetVue.Host):
 		     its build-time manifest-generation target only runs for a project that
 		     both references it and sets GenerateEmbeddedFilesManifest below, which
