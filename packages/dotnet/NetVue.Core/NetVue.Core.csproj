@@ -8,7 +8,7 @@
 
 	<PropertyGroup>
 		<PackageId>NetVue.Core</PackageId>
-		<Version>0.4.0</Version>
+		<Version>0.4.2</Version>
 		<Description>Plugin contracts (IAppModule), loader, provider registries, and manifest/API-dispatch types shared by a NetVue host app and its plugins.</Description>
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 		<PackageOutputPath>$(MSBuildThisFileDirectory)..\..\..\artifacts\nuget</PackageOutputPath>
@@ -17,5 +17,17 @@
 	<ItemGroup>
 		<PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="9.0.0" />
 	</ItemGroup>
+
+  <ItemGroup>
+    <!-- OrderByDependency has failure modes worth testing directly (a
+         dependency cycle, a parent that is not installed) and reaching it
+         through LoadAllAsync would mean a purpose-built plugin assembly per
+         case. -->
+    <InternalsVisibleTo Include="NetVue.Core.Tests" />
+    <!-- Benchmarks OrderByDependency directly, same reason as above: going
+         through LoadAllAsync would mean real plugin assemblies on disk just
+         to measure a pure in-memory sort. -->
+    <InternalsVisibleTo Include="NetVue.Benchmarks" />
+  </ItemGroup>
 
 </Project>

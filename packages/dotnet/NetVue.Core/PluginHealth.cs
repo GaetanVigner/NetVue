@@ -66,3 +66,11 @@ public sealed record PluginHealth(
     /// <summary>True when the host may offer this plugin. Only <see cref="PluginHealthState.Unavailable"/> is a no.</summary>
     public bool IsUsable => State != PluginHealthState.Unavailable;
 }
+
+/// <summary>
+/// One plugin's health as served by the host at <c>GET /plugin-health</c>.
+///
+/// A flat shape on purpose: the shell shows it next to a plugin's settings and
+/// uses <see cref="Usable"/> to grey out an activation it knows would fail.
+/// </summary>
+public sealed record PluginHealthReport(string Plugin, string State, string Reason, bool Usable);
