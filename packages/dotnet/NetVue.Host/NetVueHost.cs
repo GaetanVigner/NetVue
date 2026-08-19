@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,9 +20,17 @@ namespace NetVue.Host;
 /// </summary>
 public static class NetVueHost
 {
+    // NetVueJsonContext.Default first: the source-generated fast path for the
+    // handful of shapes this host itself serializes (manifest.json,
+    // /startup-status, /plugin-health, /plugin-settings). Falls through to
+    // reflection (DefaultJsonTypeInfoResolver) for everything else, which is
+    // required, not incidental — DispatchToPluginAsync serializes whatever
+    // object a plugin's own handler returns, a type this assembly can't
+    // enumerate ahead of time to source-generate for.
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        TypeInfoResolver = JsonTypeInfoResolver.Combine(NetVueJsonContext.Default, new DefaultJsonTypeInfoResolver()),
     };
 
     public static void Run(NetVueHostOptions options)
@@ -88,6 +98,35 @@ public static class NetVueHost
         // PluginSettingsManifest for why this isn't part of that file. The
         // host app's management screen reads this to render configuration for
         // plugins it knows nothing about at build time.
+        // Asked repeatedly by the shell, not once at startup: a plugin's health
+        // changes while the app runs — a roll empties, a terminal is unplugged
+        // — which is exactly what distinguishes this from InitializeAsync.
+        //
+        // Every plugin is probed in parallel and each failure is contained: one
+        // plugin that hangs or throws must not deny the operator the state of
+        // all the others.
+        webApp.MapGet("/plugin-health", async () =>
+        {
+            var probes = apiModules.Values.Select(async module =>
+            {
+                try
+                {
+                    var health = await module.CheckHealthAsync().ConfigureAwait(false);
+                    return new PluginHealthReport(module.Name, health.State.ToString(), health.Reason, health.IsUsable);
+                }
+                catch (Exception e)
+                {
+                    // Unknown, not Unavailable: a plugin that cannot answer is
+                    // not thereby broken, and treating it as broken would
+                    // disable it on the strength of our own failure.
+                    return new PluginHealthReport(module.Name, nameof(PluginHealthState.Unknown), e.Message, true);
+                }
+            });
+
+            var reports = await Task.WhenAll(probes).ConfigureAwait(false);
+            return Results.Json(reports.OrderBy(r => r.Plugin, StringComparer.Ordinal).ToArray(), JsonOptions);
+        });
+
         webApp.MapGet("/plugin-settings", () => Results.Json(
             new PluginSettingsManifest([.. pluginSettings
                 .Where(entry => entry.Value.Count > 0)
@@ -149,11 +188,38 @@ public static class NetVueHost
         {
             Method = request.Method.ToUpperInvariant(),
             SubPath = subPath ?? "",
-            Query = request.Query.ToDictionary(kv => kv.Key, kv => kv.Value.ToString()),
+            Query = ToQueryDictionary(request.Query),
             Body = body,
         });
 
         return result is null ? Results.NotFound() : Results.Json(result, JsonOptions);
+    }
+
+    // A GET with no query string is the common case (most plugin endpoints
+    // in samples/DemoApp take none), so it's worth not allocating for: the
+    // shared empty FrozenDictionary costs nothing per request, versus LINQ's
+    // ToDictionary allocating a fresh (even if empty) Dictionary every time.
+    // When there IS a query string, presizing to request.Query.Count avoids
+    // the resize-as-you-go a default-capacity Dictionary would do.
+    private static readonly IReadOnlyDictionary<string, string> EmptyQuery = FrozenDictionary<string, string>.Empty;
+
+    // Internal (not private) so NetVue.Host.Tests can exercise it directly —
+    // covering it through DispatchToPluginAsync would mean standing up a real
+    // Kestrel server, which nothing else in this codebase does either.
+    internal static IReadOnlyDictionary<string, string> ToQueryDictionary(IQueryCollection query)
+    {
+        if (query.Count == 0)
+        {
+            return EmptyQuery;
+        }
+
+        var result = new Dictionary<string, string>(query.Count);
+        foreach (var pair in query)
+        {
+            result[pair.Key] = pair.Value.ToString();
+        }
+
+        return result;
     }
 
     /// <summary>

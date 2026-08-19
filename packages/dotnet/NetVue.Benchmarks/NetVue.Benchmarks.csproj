@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<IsPackable>false</IsPackable>
+		<OutputType>Exe</OutputType>
+		<!-- BenchmarkDotNet builds/runs each benchmark in its own isolated
+		     process from a Release copy of this project — running the
+		     harness itself as Debug would make every number meaningless. -->
+		<Optimize Condition="'$(Configuration)'=='Release'">true</Optimize>
+		<InvariantGlobalization>true</InvariantGlobalization>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="BenchmarkDotNet" Version="0.14.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- Project references (not the NuGet packages) — benchmarks run
+		     against this repo's own source, same as the test projects. -->
+		<ProjectReference Include="..\NetVue.Core\NetVue.Core.csproj" />
+		<ProjectReference Include="..\NetVue.Host\NetVue.Host.csproj" />
+	</ItemGroup>
+
+</Project>

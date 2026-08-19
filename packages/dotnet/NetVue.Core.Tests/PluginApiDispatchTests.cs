@@ -153,4 +153,79 @@ public class PluginApiDispatchTests
 
         Assert.Equal("criard", payload?.Message);
     }
+
+    // --- [PluginApi] reflection-scan cache (PluginApiBuilder.MapAttributed) ---
+    //
+    // MapAttributed's scan for [PluginApi] methods is cached per Type (see
+    // its doc comment) so a busy endpoint doesn't re-walk reflection metadata
+    // on every request. These pin down that the cache is genuinely
+    // per-Type — never leaking state between instances or between distinct
+    // module types — since that's exactly the kind of bug a naive cache key
+    // (or none at all) would introduce silently.
+
+    [Fact]
+    public async Task AttributedDispatch_IsCorrectAcrossRepeatedCallsOnTheSameInstance()
+    {
+        IAppModule module = new AttributedModule();
+
+        // Same Type, same instance, called enough times to exercise both the
+        // cache miss (first call) and every subsequent cache hit.
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Equal($"value-{i}", await Get(module, "sync", $"value-{i}"));
+        }
+    }
+
+    [Fact]
+    public async Task AttributedDispatch_IsIndependentAcrossDifferentInstancesOfTheSameType()
+    {
+        // Two instances of the same Type must not share dispatch state even
+        // though the underlying [PluginApi] scan is cached by Type.
+        IAppModule first = new AttributedModule();
+        IAppModule second = new AttributedModule();
+
+        Assert.Equal("from-first", await Get(first, "sync", "from-first"));
+        Assert.Equal("from-second", await Get(second, "sync", "from-second"));
+    }
+
+    [Fact]
+    public async Task AttributedDispatch_IsIndependentAcrossDifferentModuleTypes()
+    {
+        // AttributedModule and MixedModule both have [PluginApi] methods;
+        // caching by Type must not confuse one module's handlers for the
+        // other's.
+        Assert.Equal("hello", await Get(new AttributedModule(), "sync", "hello"));
+        Assert.Equal("from-attribute", await Get(new MixedModule(), "viaAttribute"));
+        Assert.Null(await Get(new MixedModule(), "sync", "hello"));
+    }
+
+    [Fact]
+    public async Task PluginApiAttribute_OnMismatchedSignature_ThrowsOnEveryCallNotJustTheFirst()
+    {
+        IAppModule module = new BadSignatureModule();
+
+        var first = await Record.ExceptionAsync(() => Get(module, "bad"));
+        var second = await Record.ExceptionAsync(() => Get(module, "bad"));
+
+        Assert.IsType<InvalidOperationException>(first);
+        Assert.IsType<InvalidOperationException>(second);
+        Assert.Equal(first!.Message, second!.Message);
+    }
+
+    // A value-type return can't use PluginApiBuilder's delegate fast path
+    // (see ConcreteReturnTypeModule's doc comment) — must still dispatch
+    // correctly via the MethodInfo.Invoke fallback.
+    [Fact]
+    public async Task PluginApiAttribute_WithValueTypeReturn_DispatchesViaTheReflectionFallback()
+    {
+        Assert.Equal(42, await Get(new ConcreteReturnTypeModule(), "count"));
+    }
+
+    // A reference-type return other than object? uses the CLR's covariant
+    // delegate binding, i.e. the fast path.
+    [Fact]
+    public async Task PluginApiAttribute_WithReferenceTypeReturn_DispatchesViaTheFastPath()
+    {
+        Assert.Equal("hello", await Get(new ConcreteReturnTypeModule(), "greeting"));
+    }
 }

@@ -68,6 +68,33 @@ internal sealed class BadSignatureModule : IAppModule
     public object? Bad(string notADictionary) => notADictionary;
 }
 
+/// <summary>
+/// [PluginApi] methods returning something more specific than object? — a
+/// value type, and a reference type. PluginApiBuilder's fast path binds a
+/// delegate directly to the method when the CLR's return-type covariance
+/// allows it (any reference type, including a value type boxed as object
+/// would NOT qualify); anything it can't bind falls back to
+/// MethodInfo.Invoke. Both must produce the same result either way.
+/// </summary>
+internal sealed class ConcreteReturnTypeModule : IAppModule
+{
+    public string Name => "ConcreteReturnTypeModule";
+    public string ClientEntryScript => "index.js";
+    public IReadOnlyList<ModuleRoute> GetRoutes() => [];
+    public void ConfigureServices(IServiceCollection services) { }
+
+    // Value type: CreateDelegate can't bind this to a delegate returning
+    // object? (would need to insert a boxing conversion), so this exercises
+    // MapAttributed's reflection fallback specifically.
+    [PluginApi("count")]
+    public int Count(IReadOnlyDictionary<string, string> query) => 42;
+
+    // Reference type: covered by the CLR's ordinary covariant-return
+    // delegate binding, so this exercises the fast path.
+    [PluginApi("greeting")]
+    public string Greeting(IReadOnlyDictionary<string, string> query) => "hello";
+}
+
 /// <summary>Body shape POST tests deserialize into.</summary>
 internal sealed record Payload(string Message);
 

@@ -119,4 +119,36 @@ public class ProviderRegistryTests
     {
         Assert.Null(new TestRegistry().Resolve("card"));
     }
+
+    // The backing store swaps a whole snapshot on every Register (see
+    // ProviderRegistry's doc comment) — these pin down that a reader never
+    // sees a torn or stale view across that swap.
+
+    [Fact]
+    public void AllReflectsARegistrationMadeAfterAnEarlierAllCall()
+    {
+        var registry = new TestRegistry();
+        registry.Register(new FakeProvider("card"));
+        var before = registry.All;
+
+        registry.Register(new FakeProvider("cash"));
+
+        Assert.Single(before);
+        Assert.Equal(2, registry.All.Count);
+    }
+
+    [Fact]
+    public void ConcurrentRegistrationsAllSurvive()
+    {
+        var registry = new TestRegistry();
+        const int count = 100;
+
+        Parallel.For(0, count, i => registry.Register(new FakeProvider($"provider-{i}")));
+
+        Assert.Equal(count, registry.All.Count);
+        for (var i = 0; i < count; i++)
+        {
+            Assert.NotNull(registry.Get($"provider-{i}"));
+        }
+    }
 }
