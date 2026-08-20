@@ -14,6 +14,18 @@ public enum PluginHealthState
 
     /// <summary>Cannot do its job right now. The host must not offer it.</summary>
     Unavailable = 3,
+
+    /// <summary>
+    /// Switched on, but missing something an operator has to supply — an
+    /// address, a token, a printer name.
+    ///
+    /// Distinct from <see cref="Unavailable"/> because the action differs:
+    /// finish the settings, versus go and look at the hardware. One shared
+    /// "unhealthy" verdict for both is what sends an operator hunting in the
+    /// wrong place, so the distinction belongs in the contract rather than in
+    /// each plugin's choice of words.
+    /// </summary>
+    NotConfigured = 4,
 }
 
 /// <summary>
@@ -52,6 +64,9 @@ public sealed record PluginHealth(
 
     public static PluginHealth Unavailable(string reason) => new(PluginHealthState.Unavailable, reason);
 
+    /// <summary>Switched on but incomplete — an operator has a field to fill in.</summary>
+    public static PluginHealth NotConfigured(string reason) => new(PluginHealthState.NotConfigured, reason);
+
     /// <summary>
     /// The default for a plugin that does not implement a check, and the right
     /// answer when a check itself fails.
@@ -63,8 +78,15 @@ public sealed record PluginHealth(
     /// </summary>
     public static PluginHealth Unknown(string reason = "") => new(PluginHealthState.Unknown, reason);
 
-    /// <summary>True when the host may offer this plugin. Only <see cref="PluginHealthState.Unavailable"/> is a no.</summary>
-    public bool IsUsable => State != PluginHealthState.Unavailable;
+    /// <summary>
+    /// True when the host may offer this plugin.
+    ///
+    /// Unavailable and NotConfigured are both a no — an unconfigured plugin
+    /// cannot work either — but they are reported apart so the operator knows
+    /// which of the two problems they have.
+    /// </summary>
+    public bool IsUsable =>
+        State is not (PluginHealthState.Unavailable or PluginHealthState.NotConfigured);
 }
 
 /// <summary>

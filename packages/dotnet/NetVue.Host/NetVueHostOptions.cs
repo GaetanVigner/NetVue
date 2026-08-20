@@ -72,4 +72,20 @@ public sealed class NetVueHostOptions
     /// </code>
     /// </summary>
     public Action<WebApplication, IServiceProvider>? ConfigureApi { get; init; }
+
+    /// <summary>
+    /// How the host reads and writes plugin activation
+    /// (<c>PLUGIN_&lt;NAME&gt;_ENABLED</c>), or null to leave every plugin
+    /// enabled.
+    ///
+    /// The framework deliberately ships no settings service — an application
+    /// already has one, and imposing a second would mean two stores to keep in
+    /// step. But activation cannot be a plugin's private business: a host that
+    /// cannot see a plugin is switched off publishes it anyway, which is
+    /// precisely the bug this exists to fix. So the app lends its store.
+    ///
+    /// Null is a deliberate, working default: an application that has not
+    /// wired this up behaves exactly as before, with everything enabled.
+    /// </summary>
+    public IPluginActivationStore? ActivationStore { get; init; }
 }

@@ -33,6 +33,31 @@ public static class NetVueHost
         TypeInfoResolver = JsonTypeInfoResolver.Combine(NetVueJsonContext.Default, new DefaultJsonTypeInfoResolver()),
     };
 
+    /// <summary>
+    /// The activation settings, or an empty bag when the app lends no store.
+    ///
+    /// Empty means every plugin stays enabled, which is exactly how the host
+    /// behaved before activation existed — an application that has not wired
+    /// this up must not suddenly lose its plugins.
+    /// </summary>
+    private static IReadOnlyDictionary<string, string> ReadActivationSettings(NetVueHostOptions options)
+    {
+        try
+        {
+            return options.ActivationStore?.Read() ?? EmptySettings;
+        }
+        catch (Exception e)
+        {
+            // A settings store that throws must not take startup down, and
+            // must not silently disable everything either.
+            Console.Error.WriteLine($"[activation] Lecture des réglages impossible : {e.Message}");
+            return EmptySettings;
+        }
+    }
+
+    private static readonly IReadOnlyDictionary<string, string> EmptySettings =
+        new Dictionary<string, string>();
+
     public static void Run(NetVueHostOptions options)
     {
         // PhotinoServer.CreateStaticFileServer resolves its content/web root
@@ -45,11 +70,28 @@ public static class NetVueHost
 
         var progress = new StartupProgress();
         var apiModules = new ConcurrentDictionary<string, IAppModule>();
+
+        // Every plugin found on disk, active or not, and the activation verdict
+        // for each. Kept apart from apiModules because that one holds only what
+        // is EXPOSED, while the settings screen has to show — and offer to
+        // switch on — the plugins that are currently off.
+        var installed = new List<PluginActivationDescriptor>();
+        IReadOnlyDictionary<string, PluginActivationStatus> activation =
+            new Dictionary<string, PluginActivationStatus>();
         // Populated by discovery below, read by the /plugin-settings endpoint
         // registered before RunAsync — same late-population pattern as
         // apiModules, and for the same reason (routes can't be added once
         // Kestrel is serving), so it needs the same concurrency-safe shape.
-        var pluginSettings = new ConcurrentDictionary<string, IReadOnlyList<PluginSettingsSection>>();
+        //
+        // The MODULES, not their sections. This used to hold the sections
+        // themselves, snapshotted during discovery, and that was wrong twice
+        // over: discovery runs before InitializeAsync, so a plugin that builds
+        // its settings from something it constructs there had nothing to
+        // report yet; and a frozen list cannot describe a plugin whose fields
+        // depend on its own configuration — a template picker that must grow
+        // a field per placeholder in the chosen file, say. Asking the module
+        // each time costs one virtual call per settings-screen load.
+        var settingsModules = new ConcurrentDictionary<string, IAppModule>();
 
         // One shared IServiceCollection for the whole process: the app's own
         // ConfigureServices registers first, so anything a plugin's
@@ -105,6 +147,54 @@ public static class NetVueHost
         // Every plugin is probed in parallel and each failure is contained: one
         // plugin that hangs or throws must not deny the operator the state of
         // all the others.
+        // What the settings screen reads to draw each plugin's switch and its
+        // state. Served even for disabled plugins: hiding a switched-off plugin
+        // here would leave no way to switch it back on.
+        webApp.MapGet("/plugin-activation", () => Results.Json(
+            activation.Values
+                .OrderBy(a => a.Plugin, StringComparer.Ordinal)
+                .Select(a => new PluginActivationReport(
+                    a.Plugin, a.State.ToString(), a.CanBeDisabled, a.BlockedBy))
+                .ToArray(),
+            JsonOptions));
+
+        // The dry run. An operator sees what a switch would take with it BEFORE
+        // confirming, which is the whole reason this is a separate call rather
+        // than a side effect of the write below.
+        webApp.MapGet("/plugin-activation/impact", (string plugin, bool enable) => Results.Json(
+            PluginActivation.PreviewChange(installed, ReadActivationSettings(options), plugin, enable),
+            JsonOptions));
+
+        // Writes ONE key — the operator's own decision. The dependents follow
+        // by derivation, never by writing their keys too: see
+        // NetVue.Core's PluginActivation on why cascading by write destroys
+        // choices that cannot then be recovered.
+        webApp.MapPost("/plugin-activation", (PluginActivationChange change) =>
+        {
+            if (options.ActivationStore is null)
+            {
+                return Results.Problem("No activation store is configured.", statusCode: 501);
+            }
+
+            var impact = PluginActivation.PreviewChange(
+                installed, ReadActivationSettings(options), change.Plugin, change.Enable);
+            if (!impact.Allowed)
+            {
+                return Results.Problem(
+                    $"'{change.Plugin}' cannot be switched {(change.Enable ? "on" : "off")}.", statusCode: 409);
+            }
+
+            options.ActivationStore.Write(
+                PluginActivation.SettingKey(change.Plugin), change.Enable ? "1" : "0");
+            activation = PluginActivation.Resolve(installed, ReadActivationSettings(options));
+
+            // The shell must reload to apply it: plugin bundles are imported
+            // once and Vue cannot un-register a card, so a live toggle would
+            // leave a card on screen for a plugin the host no longer exposes.
+            // Said plainly here rather than pretended otherwise.
+            return Results.Json(new { applied = true, reloadRequired = true, impact }, JsonOptions);
+        });
+
         webApp.MapGet("/plugin-health", async () =>
         {
             var probes = apiModules.Values.Select(async module =>
@@ -128,10 +218,10 @@ public static class NetVueHost
         });
 
         webApp.MapGet("/plugin-settings", () => Results.Json(
-            new PluginSettingsManifest([.. pluginSettings
-                .Where(entry => entry.Value.Count > 0)
-                .OrderBy(entry => entry.Key, StringComparer.Ordinal)
-                .Select(entry => new PluginSettingsGroup(entry.Key, entry.Value))]),
+            new PluginSettingsManifest([.. settingsModules
+                .Select(entry => new PluginSettingsGroup(entry.Key, DescribeSettings(entry.Value)))
+                .Where(group => group.Sections.Count > 0)
+                .OrderBy(group => group.Plugin, StringComparer.Ordinal)]),
             JsonOptions));
 
         // App-owned endpoints (this app's own presentation layer, as opposed
@@ -145,7 +235,8 @@ public static class NetVueHost
 
         string wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
         _ = Task.Run(() => DiscoverPluginsAndWriteManifestAsync(
-            wwwroot, progress, apiModules, pluginSettings, services, appServices));
+            wwwroot, progress, apiModules, settingsModules, services, appServices,
+            options, installed, resolved => activation = resolved));
 
         string appUrl = options.IsDebugMode ? options.DebugServerUrl : $"{baseUrl}/index.html";
         Console.WriteLine($"Serving Vue app at {appUrl}");
@@ -230,8 +321,11 @@ public static class NetVueHost
     /// </summary>
     private static async Task DiscoverPluginsAndWriteManifestAsync(
         string wwwroot, StartupProgress progress, ConcurrentDictionary<string, IAppModule> apiModules,
-        ConcurrentDictionary<string, IReadOnlyList<PluginSettingsSection>> pluginSettings,
-        ServiceCollection services, SwappableServiceProvider appServices)
+        ConcurrentDictionary<string, IAppModule> settingsModules,
+        ServiceCollection services, SwappableServiceProvider appServices,
+        NetVueHostOptions options,
+        List<PluginActivationDescriptor> installed,
+        Action<IReadOnlyDictionary<string, PluginActivationStatus>> publishActivation)
     {
         var publishedPluginsDir = Path.Combine(wwwroot, "plugins");
         if (Directory.Exists(publishedPluginsDir))
@@ -250,18 +344,53 @@ public static class NetVueHost
 
         var manifestEntries = new List<PluginManifestEntry>();
 
+        // Activation is resolved ONCE, here, for the whole set — the cascade
+        // needs every plugin's RequiredPlugins before it can decide about any
+        // of them.
+        //
+        // Then it gates EXPOSURE, and that is the point. Previously nothing
+        // enforced activation at all: each plugin invented its own ENABLED key
+        // and each client card polled a bespoke status endpoint to decide
+        // whether to draw itself — a check that runs AFTER the card is already
+        // registered, and that failed open, so a switched-off plugin appeared
+        // anyway. A plugin that is off is now simply absent from the manifest:
+        // its bundle is never imported, so its cards never exist and there is
+        // nothing to hide.
+        var descriptors = loadedPlugins
+            .Select(p => new PluginActivationDescriptor(
+                p.Module.Name, p.Module.RequiredPlugins, p.Module.EnabledByDefault, p.Module.CanBeDisabled))
+            .ToList();
+        installed.AddRange(descriptors);
+        var activation = PluginActivation.Resolve(installed, ReadActivationSettings(options));
+        // Handed back to Run's local so the endpoints mapped there — which are
+        // live before discovery finishes — answer with the real verdict rather
+        // than an empty map.
+        publishActivation(activation);
+
         foreach (var plugin in loadedPlugins)
         {
+            var active = activation.GetValueOrDefault(plugin.Module.Name)?.IsEnabled ?? true;
+
+            // ConfigureServices runs regardless. A disabled plugin must not be
+            // reachable, but its SERVICES may still be what a sibling compiles
+            // against, and a half-built container fails in ways far harder to
+            // read than an unreachable plugin.
             plugin.Module.ConfigureServices(services);
+
+            // Its own activation switch stays editable even when it is off —
+            // otherwise switching a plugin back on would mean editing the
+            // settings file by hand.
+            settingsModules[plugin.Module.Name] = plugin.Module;
+
+            if (!active)
+            {
+                progress.Report($"{plugin.FolderName}: désactivé");
+                continue;
+            }
 
             // Reachable at /api/{plugin.FolderName}/{subPath} — see the
             // catch-all route above and IAppModule.HandleApiRequestAsync.
             apiModules[plugin.FolderName] = plugin.Module;
-
-            // Collected before the client-bundle check below, on purpose: a
-            // plugin with no UI still has settings an operator must be able
-            // to edit.
-            pluginSettings[plugin.Module.Name] = plugin.Module.GetSettingsSections();
 
             if (!Directory.Exists(plugin.ClientDistPath))
             {
@@ -310,6 +439,30 @@ public static class NetVueHost
         // Done before fetching the manifest or making any real API call (see
         // the Client's startup/waitForStartup.ts).
         progress.Complete();
+    }
+
+    /// <summary>
+    /// A plugin's settings sections, or none if asking it threw.
+    ///
+    /// GetSettingsSections is now called per request rather than once at
+    /// startup, so it runs plugin code while an operator is looking at the
+    /// settings screen. A plugin that enumerates printers, reads a template
+    /// off disk or otherwise touches the outside world can fail there, and one
+    /// plugin having a bad day must not blank out every other plugin's
+    /// settings — the operator may well be opening the screen precisely to fix
+    /// it.
+    /// </summary>
+    internal static IReadOnlyList<PluginSettingsSection> DescribeSettings(IAppModule module)
+    {
+        try
+        {
+            return module.GetSettingsSections();
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"Plugin '{module.Name}' failed to describe its settings: {e.Message}");
+            return [];
+        }
     }
 
     private static void CopyDirectory(string sourceDir, string destDir)

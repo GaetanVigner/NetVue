@@ -4,7 +4,11 @@
     <Project Path="plugins/GifViewer/GifViewer.csproj" />
     <Project Path="plugins/Showcase/Showcase.csproj" />
     <Project Path="plugins/VideoPlayer/VideoPlayer.csproj" />
+    <Project Path="plugins/VoxelGame/VoxelGame.csproj" />
     <Project Path="plugins/Weather/Weather.csproj" />
+    <Project Path="plugins/StorageCloud/StorageCloud.csproj" />
+    <Project Path="plugins/StorageNotes/StorageNotes.csproj" />
+    <Project Path="plugins/Storage/Storage.csproj" />
   </Folder>
   <Project Path="NetVueTemplate.Demo.App/NetVueTemplate.Demo.App.csproj" />
   <Project Path="NetVueTemplate.Demo.Client/NetVueTemplate.Demo.Client.esproj">

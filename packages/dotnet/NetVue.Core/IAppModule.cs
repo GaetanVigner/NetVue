@@ -98,6 +98,28 @@ public interface IAppModule
     IReadOnlyList<string> RequiredPlugins => [];
 
     /// <summary>
+    /// Whether an operator may switch this plugin off. Defaults to true.
+    ///
+    /// False for a plugin the application cannot run without — one that owns a
+    /// contract everything else depends on. Declaring it here rather than
+    /// leaving the host to special-case names keeps the knowledge with the
+    /// plugin, and makes the switch simply absent from the settings screen
+    /// instead of present and refusing.
+    /// </summary>
+    bool CanBeDisabled => true;
+
+    /// <summary>
+    /// Whether the plugin is active on a fresh install, before anyone opens the
+    /// settings screen. Defaults to true.
+    ///
+    /// False is the right answer for anything that needs configuration to do
+    /// its job — a card terminal with no address, a remote service with no
+    /// token. Shipping such a plugin switched ON means its first act is to
+    /// fail, which is what makes an operator distrust the whole screen.
+    /// </summary>
+    bool EnabledByDefault => true;
+
+    /// <summary>
     /// Whether this plugin can actually do its job right now — a printer is
     /// present, the card terminal answers, the remote API responds.
     ///

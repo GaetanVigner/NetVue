@@ -202,3 +202,35 @@ first:
   `registerExtension` registry, for a plugin that overrides a whole page
   but still wants to render what other plugins put into an extension point
   that lived inside it — not currently exercised by any plugin here either.
+
+## Plugin activation and dependencies
+
+Three plugins exist purely to demonstrate activation, and they are wired to be
+switched off rather than to look impressive.
+
+| Plugin | Shows |
+| --- | --- |
+| `Storage` | the parent — provides `IDemoStore`, switchable, on by default |
+| `StorageNotes` | the dependent — `RequiredPlugins => ["Storage"]` |
+| `StorageCloud` | the unhealthy — child of `Storage`, and off by default because it needs an address and a token |
+
+Switch `Storage` off and both children go with it. Ask
+`GET /plugin-activation/impact?plugin=Storage&enable=false` first and the host
+names them, so an operator sees what a switch takes with it *before*
+confirming.
+
+Two behaviours worth understanding, because they are the whole design:
+
+**Intent is stored, effect is derived.** Only the plugin an operator actually
+touched gets a settings key. Switching `Storage` back on restores `StorageNotes`
+but leaves `StorageCloud` off, because somebody switched *that one* off
+deliberately. Cascading by writing the children's keys would erase that
+distinction with no way back.
+
+**A disabled plugin is absent, not hidden.** It never reaches `manifest.json`,
+so its client bundle is never imported and its cards never exist. Nothing on the
+page has to check whether it should be there.
+
+`StorageCloud` reports `NotConfigured`, not `Unavailable` — an operator has a
+field to fill in, not a network to inspect, and one shared "unhealthy" verdict
+for both is what sends them looking in the wrong place.
