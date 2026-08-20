@@ -152,6 +152,59 @@ measures — `Results.Json(...)` already writes straight to the response
 stream — so this benchmark is measuring the resolver's own CPU/allocation
 cost, which is exactly what changed.
 
+### `PluginActivationBenchmarks` — the price of deriving instead of storing
+
+`PluginActivation` computes activation from the operator's intent plus the
+dependency graph rather than persisting the cascade (see its class comment for
+why writing it back would destroy their choices). That choice costs a graph
+walk per read, so this is the number that says whether the choice is
+affordable. `Resolve` runs per manifest emission (app start, settings save);
+`PreviewChange` runs when an operator flips a switch and does two full
+`Resolve`s plus a copy of the settings dictionary, with a human waiting.
+
+First measurement of a new class — no "before" column, nothing optimized yet.
+
+| Method | 10 plugins | 50 plugins | 200 plugins |
+|---|---:|---:|---:|
+| Resolve, chain root-first | 2.80 µs / 5968 B | 21.1 µs / 28912 B | 63.5 µs / 123088 B |
+| Resolve, chain leaf-first | 2.75 µs / 5544 B | 16.0 µs / 26632 B | 62.1 µs / 116672 B |
+| Resolve, wide and flat | 2.96 µs / 5968 B | 16.0 µs / 28912 B | 60.5 µs / 123088 B |
+| PreviewChange, disable chain root | 6.59 µs / 13392 B | 34.7 µs / 63680 B | 120.0 µs / 268592 B |
+| PreviewChange, disable flat hub | 6.73 µs / 13392 B | 31.8 µs / 63680 B | 98.3 µs / 268592 B |
+| PreviewChange, disable chain leaf | 7.11 µs / 12592 B | 32.8 µs / 59824 B | 94.8 µs / 253216 B |
+| SettingKey (once per plugin per Resolve) | 41.1 ns / 128 B | — | — |
+
+**Graph shape does not matter; plugin count does.** All three `Resolve` rows
+agree within the run-to-run spread, including the leaf-first chain that really
+does recurse `PluginCount` frames deep — `Resolve`'s memo means the recursion
+is O(n) total work whatever order the descriptors arrive in, and 200 frames is
+nowhere near a stack problem. Leaf-first even allocates slightly *less*: the
+`Resolve` loop hands `Evaluate` a fresh `visiting` HashSet per descriptor, and
+in leaf-first order all but the first find their answer already memoized and
+leave that HashSet empty (no buckets allocated), where root-first puts an entry
+in every one of them.
+
+Cost is linear in plugin count, at roughly **300-400 ns and ~600 B per
+plugin**. `SettingKey` accounts for 128 B of that ~600 B — it interpolates a
+new string over `ToUpperInvariant()` on every call, once per plugin per
+`Resolve`. That is the obvious first optimization if this ever needs one
+(cache the key per name, or precompute it on the descriptor), and deliberately
+not done yet: at a realistic plugin count the whole walk is under 3 µs.
+
+**`PreviewChange` costs 2.2x `Resolve` in allocations regardless of what
+cascades** — disabling a leaf that takes nothing down with it measures the same
+as disabling the root that takes down all 200. The cost is the two `Resolve`s
+and the settings copy, not the cascade, exactly as the shape of the code
+implies. At a realistic install that is ~7 µs behind an operator's click, so
+the two-full-Resolves design needs no defending on performance grounds.
+
+The one thing to watch: 2.80 µs / 5968 B at ten plugins is around six times
+what a whole plugin API request costs (`PluginApiDispatchBenchmarks` above).
+That is fine per manifest emission and would not be fine per HTTP request — if
+a future endpoint ever wants "the active plugins" per request, cache the
+resolved map and invalidate it on a settings write rather than calling
+`Resolve` from the request path.
+
 ### `PluginLoaderOrderingBenchmarks` — confirmed not worth touching
 
 | PluginCount | Mean |
