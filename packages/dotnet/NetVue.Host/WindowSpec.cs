@@ -38,4 +38,25 @@ public sealed class WindowSpec
 
     /// <summary>Path to a .ico file, relative to the app's own output directory (next to the .exe).</summary>
     public string? IconPath { get; set; }
+
+    /// <summary>
+    /// How chatty the underlying windowing library is on stdout. 0 = silent,
+    /// which is the default here and deliberately NOT the default Photino
+    /// itself uses.
+    ///
+    /// **Why this is a performance setting and not a preference.**
+    /// PhotinoWindow ships with <c>LogVerbosity = 2</c>, and its private
+    /// <c>Log</c> method tests that value INSIDE itself — so all 57 of its
+    /// <c>Log($".SetTitle({value})")</c>-style call sites build their
+    /// interpolated string whether or not anything will read it, and at
+    /// verbosity 2 each one then goes on to <c>Console.WriteLine</c>. Worse, the
+    /// line it writes interpolates <c>Title</c>, whose getter is a native
+    /// round trip through <c>Photino_GetTitle</c> once the window exists. So
+    /// leaving Photino's default in place means every window interaction pays
+    /// for a console write plus an extra P/Invoke it did not ask for.
+    ///
+    /// Raise it to 1 or 2 when debugging window creation itself; a shipped app
+    /// wants 0. Measured in NetVue.Benchmarks' PhotinoLogBenchmarks.
+    /// </summary>
+    public int LogVerbosity { get; set; }
 }

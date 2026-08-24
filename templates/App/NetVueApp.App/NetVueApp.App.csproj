@@ -21,7 +21,7 @@
 	<ItemGroup>
 		<!-- Pulls in plugin discovery, the startup-status/plugin-API endpoints, and
 		     window creation — see NetVueHost.Run in Program.cs. -->
-		<PackageReference Include="NetVue.Host" Version="0.6.0" />
+		<PackageReference Include="NetVue.Host" Version="0.10.0" />
 		<!-- Needed directly in THIS project (not just transitively via NetVue.Host):
 		     its build-time manifest-generation target only runs for a project that
 		     both references it and sets GenerateEmbeddedFilesManifest below, which
@@ -29,7 +29,7 @@
 		     server at runtime (it reads the manifest off the entry assembly, i.e.
 		     this project's own .dll, regardless of which assembly's code calls
 		     CreateStaticFileServer). -->
-		<PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" Version="8.0.10" />
+		<PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" Version="9.0.0" />
 	</ItemGroup>
 
 	<ItemGroup>

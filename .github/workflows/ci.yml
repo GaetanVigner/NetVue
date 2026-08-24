@@ -13,6 +13,9 @@ jobs:
   nuget-packages:
     name: NuGet packages (NetVue.Core / NetVue.Host)
     runs-on: windows-latest
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v4
 
@@ -29,11 +32,32 @@ jobs:
       - name: Build + pack NetVue.Core
         run: dotnet build packages/dotnet/NetVue.Core -c Release
 
-      - name: Register local feed
-        run: dotnet nuget add source "${{ github.workspace }}\artifacts\nuget" --name NetVueLocal
+      # No "dotnet nuget add source" for the local feed any more: NuGet.config at
+      # the repository root declares it, with a RELATIVE path. The old step wrote
+      # an absolute workspace path into the user-level config, which the repo
+      # config's <clear /> would now discard anyway, and which never worked on a
+      # machine other than the one that wrote it.
+      - name: Authenticate the PhotinoEnhanced package source
+        # NetVue.Host now depends on PhotinoEnhanced, the Photino fork carrying the
+        # Windows heap-corruption fix, published to a private registry.
+        # Credentials come from the workflow token rather than being committed.
+        run: >
+          dotnet nuget update source photino-enhanced
+          --username "${{ github.actor }}"
+          --password "${{ secrets.GITHUB_TOKEN }}"
+          --store-password-in-clear-text
 
       - name: Build + pack NetVue.Host
         run: dotnet build packages/dotnet/NetVue.Host -c Release
+
+      - name: Test
+        # These did not run in CI before, which is how a host change could reach a
+        # published package with nothing having checked it. NetVue.Host.Tests now
+        # covers the static file server that replaced Photino.NET.Server, whose
+        # failure mode is a blank window and no exception anywhere.
+        run: |
+          dotnet test packages/dotnet/NetVue.Core.Tests -c Release
+          dotnet test packages/dotnet/NetVue.Host.Tests -c Release
 
       - uses: actions/upload-artifact@v4
         with:

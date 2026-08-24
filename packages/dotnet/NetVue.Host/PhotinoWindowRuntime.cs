@@ -12,7 +12,16 @@ internal sealed class PhotinoWindowRuntime : IWindowRuntime
 {
     public void Run(WindowSpec spec, string url)
     {
-        var window = new PhotinoWindow()
+        var window = new PhotinoWindow();
+
+        // Assigned before anything else, and as a property rather than through
+        // SetLogVerbosity(...) — that fluent method logs its own call before
+        // applying the new value, so calling it would emit the one line this is
+        // here to prevent. See WindowSpec.LogVerbosity for why the default
+        // matters.
+        window.LogVerbosity = spec.LogVerbosity;
+
+        window
             .SetTitle(spec.Title)
             .SetUseOsDefaultSize(false)
             .SetSize(new Size(spec.Width, spec.Height))

@@ -234,3 +234,33 @@ page has to check whether it should be there.
 `StorageCloud` reports `NotConfigured`, not `Unavailable` — an operator has a
 field to fill in, not a network to inspect, and one shared "unhealthy" verdict
 for both is what sends them looking in the wrong place.
+
+## Background services
+
+`Storage` also declares one, in `GetBackgroundServices()`. Watch the console:
+`[storage-housekeeping] passe 1`, then a line every five seconds. Ask
+`GET /background-services` for its state, failure count and last error.
+
+The service itself is one `ExecuteAsync` method. Everything that normally goes
+wrong with background work on an appliance is the framework's:
+
+| Hazard | What handles it |
+|---|---|
+| Started twice, two loops on one cache | `BackgroundServiceHost` keys by `Name` and refuses the second |
+| Outlives the app — a ghost process | one linked token, cancelled when the window closes, and thread-pool tasks only |
+| One throw takes the app down | each service isolated; the failure lands in its status |
+| A failed pass ends the loop silently | `PeriodicBackgroundService` retries after `RetryDelay` |
+| A failure retries in a tight spin | `RetryDelay`, shorter than `Interval` but not zero |
+
+Two things worth trying:
+
+- Switch `Storage` off in the settings screen and restart. The loop is not
+  there — services start only for an **active** plugin, so a plugin switched off
+  to stop it reaching something is not still reaching it in the background.
+- Uncomment the `throw` in `HousekeepingService.ExecuteAsync`. The app keeps
+  running, the loop keeps trying, and `/background-services` reports
+  `failureCount` with the message.
+
+An application's own services — not a plugin's — go in
+`NetVueHostOptions.BackgroundServices`. They start as soon as the container is
+built, without waiting for plugin discovery.

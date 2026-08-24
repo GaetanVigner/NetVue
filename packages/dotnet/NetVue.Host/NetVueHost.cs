@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using NetVue.Core;
-using Photino.NET.Server;
 
 namespace NetVue.Host;
 
@@ -71,6 +70,14 @@ public static class NetVueHost
         var progress = new StartupProgress();
         var apiModules = new ConcurrentDictionary<string, IAppModule>();
 
+        // One runner for every background service in the process — the app's own
+        // and each active plugin's. Created here, before discovery, because
+        // discovery is what hands it the plugin services; stopped after the
+        // window's event loop returns, at the bottom of this method.
+        var backgroundServices = new BackgroundServiceHost();
+        backgroundServices.ServiceFailed += (name, error) =>
+            Console.Error.WriteLine($"[service {name}] {error.Message}");
+
         // Every plugin found on disk, active or not, and the activation verdict
         // for each. Kept apart from apiModules because that one holds only what
         // is EXPOSED, while the settings screen has to show — and offer to
@@ -103,7 +110,13 @@ public static class NetVueHost
         options.ConfigureServices?.Invoke(services);
         var appServices = new SwappableServiceProvider(services.BuildServiceProvider());
 
-        var webApp = PhotinoServer.CreateStaticFileServer(options.Args, out string baseUrl);
+// Our own Kestrel host rather than PhotinoServer.CreateStaticFileServer.
+        // See NetVueStaticFileServer for the measurements: about 11 MB of working
+        // set and a third of the startup time, from using the slim builder and
+        // not registering logging providers nothing in this host writes to. It
+        // also drops Photino.NET.Server, a net6.0 library whose upstream has not
+        // moved since 2026-03-26.
+        var webApp = NetVueStaticFileServer.Create(options.Args, out string baseUrl);
 
         // Polled by the Vue shell's startup overlay while plugin discovery
         // below runs on a background thread. Deliberately plain HTTP, not a
@@ -115,25 +128,30 @@ public static class NetVueHost
         // StartupProgress's doc comment for the full story.
         webApp.MapGet("/startup-status", () => progress.Snapshot());
 
-        // Two catch-all routes (one per verb) for every plugin's optional
-        // backend API, registered once, upfront, before RunAsync(). Routes
-        // added to a WebApplication AFTER RunAsync() has started do not take
-        // effect for live requests — confirmed via testing — which matters
-        // here because plugins are only known once discovery (below)
-        // finishes, on a background thread, after this server is already
-        // serving the startup overlay. So instead of registering a route per
-        // plugin, these dispatch dynamically through apiModules, which
-        // discovery populates as each plugin loads — no route-table change
-        // needed for that, it's just a dictionary read per request.
-        webApp.MapGet("/api/{plugin}/{*subPath}", (string plugin, string? subPath, HttpRequest request) =>
-            DispatchToPluginAsync(apiModules, plugin, subPath, request));
-
-        // POST exists so a plugin can own endpoints that take a body — the
-        // side of a payment, print or order integration that can't be a query
-        // string. Without it those endpoints had to live in the host app,
-        // which meant the host held code for hardware only the plugin knows.
-        webApp.MapPost("/api/{plugin}/{*subPath}", (string plugin, string? subPath, HttpRequest request) =>
-            DispatchToPluginAsync(apiModules, plugin, subPath, request));
+        // One catch-all route covering every verb IPluginApiBuilder supports,
+        // for every plugin's optional backend API, registered once, upfront,
+        // before RunAsync(). Routes added to a WebApplication AFTER
+        // RunAsync() has started do not take effect for live requests —
+        // confirmed via testing — which matters here because plugins are
+        // only known once discovery (below) finishes, on a background
+        // thread, after this server is already serving the startup overlay.
+        // So instead of registering a route per plugin, this dispatches
+        // dynamically through apiModules, which discovery populates as each
+        // plugin loads — no route-table change needed for that, it's just a
+        // dictionary read per request.
+        //
+        // One MapMethods call rather than one Map* call per verb: a single
+        // route with several accepted methods, not several competing routes
+        // for the route matcher to consider — the same dispatch either way,
+        // since DispatchToPluginAsync itself decides what to do with
+        // request.Method. No OPTIONS: see IPluginApiBuilder's doc comment
+        // for why that one is a host/CORS-middleware concern, not a plugin
+        // endpoint's.
+        webApp.MapMethods(
+            "/api/{plugin}/{*subPath}",
+            ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+            (string plugin, string? subPath, HttpRequest request) =>
+                DispatchToPluginAsync(apiModules, plugin, subPath, request));
 
         // Every loaded plugin's settings schema, including plugins with no
         // client bundle (which never appear in manifest.json) — see
@@ -195,6 +213,12 @@ public static class NetVueHost
             return Results.Json(new { applied = true, reloadRequired = true, impact }, JsonOptions);
         });
 
+        // What is actually running in the background, and what failed. A cache
+        // that silently stopped refreshing is otherwise invisible: the screens
+        // keep serving the last data they had, looking entirely healthy.
+        webApp.MapGet("/background-services", () => Results.Json(
+            backgroundServices.GetStatus().Select(BackgroundServiceReport.From).ToArray(), JsonOptions));
+
         webApp.MapGet("/plugin-health", async () =>
         {
             var probes = apiModules.Values.Select(async module =>
@@ -233,10 +257,16 @@ public static class NetVueHost
 
         webApp.RunAsync();
 
+        // Started before discovery, not after: the app's own services depend on
+        // the app's own container, which is already built, and making them wait
+        // on plugin loading would delay the first catalogue refresh behind
+        // however long the slowest plugin takes to initialise.
+        backgroundServices.StartAll(options.BackgroundServices);
+
         string wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
         _ = Task.Run(() => DiscoverPluginsAndWriteManifestAsync(
             wwwroot, progress, apiModules, settingsModules, services, appServices,
-            options, installed, resolved => activation = resolved));
+            options, installed, resolved => activation = resolved, backgroundServices));
 
         string appUrl = options.IsDebugMode ? options.DebugServerUrl : $"{baseUrl}/index.html";
         Console.WriteLine($"Serving Vue app at {appUrl}");
@@ -253,12 +283,22 @@ public static class NetVueHost
 
         IWindowRuntime windowRuntime = new PhotinoWindowRuntime();
         windowRuntime.Run(windowSpec, appUrl); // Starts the application event loop
+
+        // The window has closed, so the app is going. Cancel every background
+        // service and give them a bounded moment to finish what they were
+        // writing — see BackgroundServiceHost.StopTimeout for why bounded.
+        //
+        // GetAwaiter().GetResult() rather than an async Main: Run() must stay
+        // synchronous because it is called from a [STAThread] entry point, and
+        // this is the last statement in the process either way.
+        backgroundServices.StopAllAsync().GetAwaiter().GetResult();
     }
 
     /// <summary>
-    /// Shared by the GET and POST catch-all routes: both do the same
-    /// module lookup and hand off to <see cref="IAppModule.HandleApiRequestAsync"/>,
-    /// differing only in whether there's a body to read.
+    /// Shared by every verb the catch-all route answers: all of them do the
+    /// same module lookup and hand off to
+    /// <see cref="IAppModule.HandleApiRequestAsync"/>, differing only in
+    /// whether there's a body to read.
     /// </summary>
     private static async Task<IResult> DispatchToPluginAsync(
         ConcurrentDictionary<string, IAppModule> apiModules, string plugin, string? subPath, HttpRequest request)
@@ -268,23 +308,68 @@ public static class NetVueHost
             return Results.NotFound();
         }
 
-        var body = "";
-        if (HttpMethods.IsPost(request.Method))
-        {
-            using var reader = new StreamReader(request.Body);
-            body = await reader.ReadToEndAsync();
-        }
-
         var result = await module.HandleApiRequestAsync(new PluginApiRequest
         {
             Method = request.Method.ToUpperInvariant(),
             SubPath = subPath ?? "",
             Query = ToQueryDictionary(request.Query),
-            Body = body,
+            // The bytes that arrived, not a string built from them. See
+            // PluginApiRequest.BodyUtf8 for why: a StreamReader here produced a
+            // UTF-16 string that ReadJson<T> then transcoded straight back to
+            // UTF-8, so the same body existed in three representations per
+            // write request. Measured in NetVue.Benchmarks'
+            // RequestBodyBenchmarks.
+            BodyUtf8 = RequestMayHaveBody(request.Method)
+                ? await ReadBodyUtf8Async(request)
+                : ReadOnlyMemory<byte>.Empty,
         });
 
         return result is null ? Results.NotFound() : Results.Json(result, JsonOptions);
     }
+
+    /// <summary>
+    /// The request body as the bytes it arrived as, in one exactly-sized array.
+    ///
+    /// Exactly-sized rather than a pooled buffer on purpose. A rented array
+    /// would have to be returned once the handler finishes, and nothing stops a
+    /// plugin from holding on to the <see cref="PluginApiRequest"/> past that
+    /// point — a handler that stashes the request for later, or an async
+    /// handler whose continuation outlives the dispatch. Returning a buffer
+    /// still referenced elsewhere corrupts whatever rents it next, silently,
+    /// which is a far worse trade than one array per write request. The
+    /// transcode and the intermediate string are what this removes; the single
+    /// allocation is what it keeps.
+    ///
+    /// <c>ContentLength</c> is present for every request Kestrel accepts with a
+    /// body that is not chunked, which covers the Vue shell's own fetch calls;
+    /// the fallback copies through a MemoryStream for the chunked case.
+    /// </summary>
+    private static async Task<ReadOnlyMemory<byte>> ReadBodyUtf8Async(HttpRequest request)
+    {
+        if (request.ContentLength is { } length)
+        {
+            if (length == 0)
+            {
+                return ReadOnlyMemory<byte>.Empty;
+            }
+
+            var buffer = new byte[length];
+            await request.Body.ReadExactlyAsync(buffer).ConfigureAwait(false);
+            return buffer;
+        }
+
+        using var copy = new MemoryStream();
+        await request.Body.CopyToAsync(copy).ConfigureAwait(false);
+        return copy.ToArray();
+    }
+
+    // GET and HEAD are the only two verbs in IPluginApiBuilder's supported
+    // set that never carry a body (see its doc comment) — everything else
+    // (POST/PUT/PATCH/DELETE) is read. Internal, not private, so
+    // NetVue.Host.Tests can pin this decision down per verb without standing
+    // up a real Kestrel server, same reasoning as ToQueryDictionary.
+    internal static bool RequestMayHaveBody(string method) =>
+        !HttpMethods.IsGet(method) && !HttpMethods.IsHead(method);
 
     // A GET with no query string is the common case (most plugin endpoints
     // in samples/DemoApp take none), so it's worth not allocating for: the
@@ -325,7 +410,8 @@ public static class NetVueHost
         ServiceCollection services, SwappableServiceProvider appServices,
         NetVueHostOptions options,
         List<PluginActivationDescriptor> installed,
-        Action<IReadOnlyDictionary<string, PluginActivationStatus>> publishActivation)
+        Action<IReadOnlyDictionary<string, PluginActivationStatus>> publishActivation,
+        BackgroundServiceHost backgroundServices)
     {
         var publishedPluginsDir = Path.Combine(wwwroot, "plugins");
         if (Directory.Exists(publishedPluginsDir))
@@ -340,7 +426,14 @@ public static class NetVueHost
         // plugin that stores it in UseServices and resolves lazily at request
         // time sees the fully composed container, including services
         // registered by plugins loaded after it.
-        var loadedPlugins = await PluginLoader.LoadAllAsync(pluginsRoot, progress, appServices);
+        //
+        // readActivationSettings is passed through so a plugin an operator
+        // switched off never gets InitializeAsync called at all — see
+        // PluginLoader.LoadAllAsync's doc comment on that parameter for the
+        // bug this closes (a disabled payment provider that could still
+        // register itself and be chosen for a real transaction).
+        var loadedPlugins = await PluginLoader.LoadAllAsync(
+            pluginsRoot, progress, appServices, () => ReadActivationSettings(options));
 
         var manifestEntries = new List<PluginManifestEntry>();
 
@@ -391,6 +484,20 @@ public static class NetVueHost
             // Reachable at /api/{plugin.FolderName}/{subPath} — see the
             // catch-all route above and IAppModule.HandleApiRequestAsync.
             apiModules[plugin.FolderName] = plugin.Module;
+
+            // Only for an ACTIVE plugin, and before the client-bundle check
+            // below: a plugin may be backend-only and still have a cache to
+            // keep warm, so its services must not depend on it shipping a UI.
+            //
+            // The runner refuses duplicates by name, so a plugin whose services
+            // somehow get offered twice starts one loop, not two.
+            foreach (var service in plugin.Module.GetBackgroundServices())
+            {
+                if (!backgroundServices.Start(service))
+                {
+                    progress.Report($"{plugin.FolderName}: service '{service.Name}' déjà démarré");
+                }
+            }
 
             if (!Directory.Exists(plugin.ClientDistPath))
             {
