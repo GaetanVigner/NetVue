@@ -41,18 +41,14 @@
 		<PackageReference Include="PhotinoEnhanced" Version="4.0.0-enhanced.1" />
 		<!-- Photino.NET.Server is gone: NetVueStaticFileServer replaces it with a
 		     CreateSlimBuilder host, which is both measurably lighter and one fewer
-		     net6.0 dependency on a dormant upstream. These two providers are what
-		     reproduce its one behaviour worth keeping — serving wwwroot from disk
-		     AND from files embedded in the entry assembly. -->
+		     net6.0 dependency on a dormant upstream.
+		
+		     Only Embedded is referenced explicitly. Composite, and the
+		     Configuration trio below, now arrive with the ASP.NET Core shared
+		     framework this project references, and NuGet says so (NU1510). Embedded
+		     does NOT — it is the one that still has to be asked for. -->
 		<PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" Version="9.0.0" />
-		<PackageReference Include="Microsoft.Extensions.FileProviders.Composite" Version="9.0.0" />
 		<PackageReference Include="NetVue.Core" Version="0.8.0" />
-		<!-- For WindowConfigLoader's AddJsonFile/Bind — this is a plain class
-		     library, not the Web SDK, so none of these come implicitly the way
-		     they would in an ASP.NET Core project. -->
-		<PackageReference Include="Microsoft.Extensions.Configuration" Version="9.0.0" />
-		<PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="9.0.0" />
-		<PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="9.0.0" />
 	</ItemGroup>
 
 	<ItemGroup>
