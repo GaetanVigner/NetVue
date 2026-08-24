@@ -131,6 +131,49 @@ internal sealed class AttributedPostModule : IAppModule
     public object? Submit(PluginApiRequest request) => request.ReadJson<Payload>()?.Message;
 }
 
+/// <summary>Exercises MapPut/MapPatch/MapDelete/MapHead — one sub-path, four verbs, each independently reachable.</summary>
+internal sealed class RestVerbsModule : IAppModule
+{
+    public string Name => "RestVerbsModule";
+    public string ClientEntryScript => "index.js";
+    public IReadOnlyList<ModuleRoute> GetRoutes() => [];
+    public void ConfigureServices(IServiceCollection services) { }
+
+    public void MapApi(IPluginApiBuilder api)
+    {
+        api.MapHead("resource", _ => (object?)"head");
+        api.MapPut("resource", request => (object?)$"put:{request.ReadJson<Payload>()?.Message}");
+        api.MapPatch("resource", request => (object?)$"patch:{request.ReadJson<Payload>()?.Message}");
+        api.MapDelete("resource", _ => (object?)"deleted");
+        api.MapDelete("resourceWithBody", request => (object?)$"deleted:{request.ReadJson<Payload>()?.Message}");
+    }
+}
+
+/// <summary>The [PluginApi] counterpart to RestVerbsModule, one method per verb.</summary>
+internal sealed class AttributedRestVerbsModule : IAppModule
+{
+    public string Name => "AttributedRestVerbsModule";
+    public string ClientEntryScript => "index.js";
+    public IReadOnlyList<ModuleRoute> GetRoutes() => [];
+    public void ConfigureServices(IServiceCollection services) { }
+
+    [PluginApi("resource", Method = "HEAD")]
+    public object? Head(IReadOnlyDictionary<string, string> query) => "head";
+
+    [PluginApi("resource", Method = "PUT")]
+    public object? Put(PluginApiRequest request) => $"put:{request.ReadJson<Payload>()?.Message}";
+
+    [PluginApi("resource", Method = "PATCH")]
+    public async Task<object?> Patch(PluginApiRequest request)
+    {
+        await Task.Delay(1);
+        return $"patch:{request.ReadJson<Payload>()?.Message}";
+    }
+
+    [PluginApi("resource", Method = "DELETE")]
+    public object? Delete(PluginApiRequest request) => "deleted";
+}
+
 /// <summary>A plugin that lays the groundwork for a concern — the "Loyalty" case.</summary>
 public sealed class ParentModule : IAppModule
 {
@@ -217,4 +260,60 @@ public sealed class CycleBModule : IAppModule
     public IReadOnlyList<string> RequiredPlugins => ["CycleA"];
     public IReadOnlyList<ModuleRoute> GetRoutes() => [];
     public void ConfigureServices(IServiceCollection services) { }
+}
+
+/// <summary>
+/// Counts how many times MapApi is actually run, and maps a handler whose
+/// answer depends on state that changes between requests. Used by
+/// PluginApiDispatchTests to pin down both halves of the cached-dispatch
+/// contract: that the table is built once by default, and that
+/// RemapApiPerRequest genuinely restores the old per-request rebuild.
+/// </summary>
+internal sealed class CountingMapApiModule(bool remapPerRequest = false) : IAppModule
+{
+    public string Name => "CountingMapApiModule";
+    public string ClientEntryScript => "index.js";
+    public IReadOnlyList<ModuleRoute> GetRoutes() => [];
+    public void ConfigureServices(IServiceCollection services) { }
+
+    public bool RemapApiPerRequest { get; } = remapPerRequest;
+
+    /// <summary>How many times MapApi has been invoked on this instance.</summary>
+    public int MapCount { get; private set; }
+
+    /// <summary>Bumped by the test between requests.</summary>
+    public string Reading { get; set; } = "first";
+
+    public void MapApi(IPluginApiBuilder api)
+    {
+        MapCount++;
+
+        // Captures the VALUE of Reading at map time, not the property. This is
+        // the one shape freezing the table would change the behaviour of, which
+        // is exactly why it is what these tests use.
+        var captured = Reading;
+        api.MapGet("captured", _ => (object?)captured);
+
+        // The ordinary shape: everything the handler needs arrives as its
+        // argument, or is read off `this` when the call happens. Identical
+        // answers cached or not.
+        api.MapGet("live", _ => (object?)Reading);
+    }
+}
+
+/// <summary>
+/// One POST endpoint that reads its body, so PluginApiDispatchTests can assert
+/// the UTF-8 and text body representations reach a handler identically.
+/// </summary>
+internal sealed class BodyReadingModule : IAppModule
+{
+    public string Name => "BodyReadingModule";
+    public string ClientEntryScript => "index.js";
+    public IReadOnlyList<ModuleRoute> GetRoutes() => [];
+    public void ConfigureServices(IServiceCollection services) { }
+
+    [PluginApi("echo", Method = "POST")]
+    public object? Echo(PluginApiRequest request) => request.ReadJson<Payload>()?.Message;
+
+    public sealed record Payload(string Message = "");
 }

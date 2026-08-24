@@ -151,4 +151,57 @@ public class ProviderRegistryTests
             Assert.NotNull(registry.Get($"provider-{i}"));
         }
     }
+
+    // The defect these pin: Default and All used to read straight off the
+    // backing FrozenDictionary's own Values, and a FrozenDictionary lays
+    // values out by whatever hash-bucket order makes lookup fastest — NOT
+    // insertion order. With exactly one provider registered the two orders
+    // can never disagree, so this went unnoticed until a kiosk ran a mock
+    // card-terminal plugin ALONGSIDE the real one: with no settings key to
+    // disambiguate, "cc" payments landed on whichever the hash order put
+    // first — which was the mock — and the customer's card was never sent to
+    // the real terminal at all. Silently: the mock answers "success" just
+    // like a real one would.
+    //
+    // Many providers and several key SHAPES on purpose: a FrozenDictionary's
+    // bucket order depends on the actual key strings involved, so a test with
+    // only two short, similar keys could pass by coincidence even with the
+    // bug present. This name set is chosen to make coincidence unlikely: KEYS
+    // include ones that could plausibly hash into an early bucket the way
+    // "card-terminal-mock" apparently did for the reported case.
+    [Fact]
+    public void DefaultIsTheFirstProviderRegisteredRegardlessOfKeyHashOrder()
+    {
+        var registry = new TestRegistry();
+        var keysInRegistrationOrder = new[]
+        {
+            "NEPTING", "card-terminal-mock", "YAVIN", "ICT220", "zzz-provider", "a",
+        };
+
+        foreach (var key in keysInRegistrationOrder)
+        {
+            registry.Register(new FakeProvider(key));
+        }
+
+        Assert.Equal("NEPTING", registry.Default!.Key);
+        Assert.Equal(keysInRegistrationOrder, registry.All.Select(p => p.Key));
+    }
+
+    // Re-registering an existing key (a plugin re-initialising, or a settings
+    // change that rebuilds a provider) must replace the VALUE without moving
+    // its position — otherwise Default could change out from under an
+    // operator who never touched which plugin loads first.
+    [Fact]
+    public void ReRegisteringAnExistingKeyKeepsItsOriginalPosition()
+    {
+        var registry = new TestRegistry();
+        registry.Register(new FakeProvider("first"));
+        registry.Register(new FakeProvider("second"));
+
+        var replacement = new FakeProvider("first", "replaced");
+        registry.Register(replacement);
+
+        Assert.Equal(["first", "second"], registry.All.Select(p => p.Key));
+        Assert.Same(replacement, registry.Default);
+    }
 }

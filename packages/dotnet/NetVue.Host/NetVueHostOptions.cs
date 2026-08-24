@@ -88,4 +88,17 @@ public sealed class NetVueHostOptions
     /// wired this up behaves exactly as before, with everything enabled.
     /// </summary>
     public IPluginActivationStore? ActivationStore { get; init; }
+
+    /// <summary>
+    /// The application's OWN background services — a catalogue cache to keep
+    /// warm, a queue to drain. A plugin declares its own through
+    /// <see cref="NetVue.Core.IAppModule.GetBackgroundServices"/> instead.
+    ///
+    /// Started as soon as the container is built, before plugin discovery, and
+    /// stopped when the window closes. See
+    /// <see cref="NetVue.Core.BackgroundServiceHost"/> for the guarantees:
+    /// one instance per name, cancelled on shutdown, and a failure that stays
+    /// inside the service that caused it.
+    /// </summary>
+    public IReadOnlyList<NetVue.Core.IBackgroundService> BackgroundServices { get; init; } = [];
 }

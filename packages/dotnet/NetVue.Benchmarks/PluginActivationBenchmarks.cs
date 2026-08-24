@@ -120,10 +120,22 @@ public class PluginActivationBenchmarks
         PluginActivation.PreviewChange(_chain, _settings, _leaf, enable: false).AlsoAffected.Count;
 
     /// <summary>
-    /// Called once per plugin per Resolve, from IntendedEnabled. Independent of
+    /// The cost IntendedEnabled used to pay on every call, before
+    /// PluginActivationDescriptor.SettingKey started caching this. Kept as its
+    /// own benchmark because it's still the real cost for a caller that only
+    /// has a plugin NAME, not a descriptor — NetVueHost's
+    /// POST /plugin-activation handler is exactly that caller. Independent of
     /// PluginCount — it repeats across the sweep only because the [Params] is
     /// class-wide.
     /// </summary>
     [Benchmark]
     public string SettingKey() => PluginActivation.SettingKey("StorageCloud");
+
+    /// <summary>
+    /// What IntendedEnabled and PreviewChange actually call now — a cached
+    /// property read, not a recomputation. Same PluginCount-independence
+    /// caveat as SettingKey above.
+    /// </summary>
+    [Benchmark]
+    public string SettingKeyViaDescriptor() => _chain[0].SettingKey;
 }

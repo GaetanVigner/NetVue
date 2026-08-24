@@ -25,7 +25,25 @@ public sealed record PluginActivationDescriptor(
     string Name,
     IReadOnlyList<string> RequiredPlugins,
     bool EnabledByDefault = true,
-    bool CanBeDisabled = true);
+    bool CanBeDisabled = true)
+{
+    // Computed once, at construction, rather than recomputed by every
+    // IntendedEnabled/PreviewChange call: descriptors are long-lived (built
+    // once at plugin discovery — see NetVueHost's `installed` list — and
+    // then evaluated again on every Resolve(), which runs on every manifest
+    // emission and settings save). Benchmarked in
+    // NetVue.Benchmarks/PluginActivationBenchmarks — this was the ~128 B
+    // per plugin per Resolve the README flagged as "the obvious first
+    // optimization if this ever needs one."
+    //
+    // Not `with`-safe against a changed Name: a descriptor's Name is already
+    // treated as a fixed identity everywhere else it's used (it's the key
+    // PluginActivation.Resolve's `byName` dictionary indexes by), so a
+    // `with { Name = ... }` was never a supported operation on this type —
+    // this doesn't introduce a new hazard, just another symptom of the same
+    // one.
+    internal string SettingKey { get; } = PluginActivation.SettingKey(Name);
+}
 
 /// <summary>One plugin's activation, as computed by <see cref="PluginActivation"/>.</summary>
 /// <param name="BlockedBy">
@@ -138,7 +156,7 @@ public static class PluginActivation
             return true;
         }
 
-        var value = settings.GetValueOrDefault(SettingKey(descriptor.Name));
+        var value = settings.GetValueOrDefault(descriptor.SettingKey);
         return string.IsNullOrWhiteSpace(value)
             ? descriptor.EnabledByDefault
             : value is "1" or "true" or "True";
@@ -246,7 +264,7 @@ public static class PluginActivation
         // operator confirms, which is the whole point of a preview.
         var proposed = new Dictionary<string, string>(settings, StringComparer.OrdinalIgnoreCase)
         {
-            [SettingKey(descriptor.Name)] = enable ? "1" : "0",
+            [descriptor.SettingKey] = enable ? "1" : "0",
         };
         var after = Resolve(installed, proposed);
 

@@ -31,6 +31,32 @@ public class PluginActivationTests
         Assert.Equal("PLUGIN_STORAGENOTES_ENABLED", PluginActivation.SettingKey("StorageNotes"));
     }
 
+    // PluginActivationDescriptor.SettingKey caches PluginActivation.SettingKey(Name)
+    // at construction rather than recomputing it on every IntendedEnabled/
+    // PreviewChange call (see the descriptor's own doc comment) — this must
+    // still agree with the static method for the exact same name.
+    [Fact]
+    public void TheDescriptorsCachedSettingKeyMatchesTheStaticMethod()
+    {
+        var descriptor = Plugin("StorageCloud");
+
+        Assert.Equal(PluginActivation.SettingKey("StorageCloud"), descriptor.SettingKey);
+    }
+
+    [Fact]
+    public void ResolveStillHonoursASettingWrittenByTheStaticSettingKeyMethod()
+    {
+        // Guards against the cached and the static path ever drifting apart:
+        // Settings() below (like NetVueHost's POST /plugin-activation handler)
+        // only ever has a plugin NAME, so it can only use the static method —
+        // Resolve must still find that key via the descriptor's cached one.
+        var settings = Settings(("Storage", false));
+
+        var result = PluginActivation.Resolve([Plugin("Storage")], settings);
+
+        Assert.False(result["Storage"].IsEnabled);
+    }
+
     // ---- Intent ------------------------------------------------------------
 
     [Fact]

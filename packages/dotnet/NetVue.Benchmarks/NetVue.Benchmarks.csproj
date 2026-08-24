@@ -11,7 +11,17 @@
 		     harness itself as Debug would make every number meaningless. -->
 		<Optimize Condition="'$(Configuration)'=='Release'">true</Optimize>
 		<InvariantGlobalization>true</InvariantGlobalization>
+		<!-- The interop benchmarks model what a hand-written UTF-8 marshaller
+		     does (stackalloc + raw byte*), which is the whole point of
+		     measuring it against the runtime/generated marshallers. -->
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- TransportBenchmarks stands up a real Kestrel server to measure
+		     what the HTTP loopback itself costs per plugin API call. -->
+		<FrameworkReference Include="Microsoft.AspNetCore.App" />
+	</ItemGroup>
 
 	<ItemGroup>
 		<PackageReference Include="BenchmarkDotNet" Version="0.14.0" />

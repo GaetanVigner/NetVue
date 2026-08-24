@@ -47,12 +47,46 @@ public abstract class ProviderRegistry<TProvider> where TProvider : class, IKeye
     // this replaced. Benchmarked in NetVue.Benchmarks/ProviderRegistryBenchmarks.
     private volatile FrozenDictionary<string, TProvider> _snapshot =
         FrozenDictionary<string, TProvider>.Empty.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+
+    // A SEPARATE, genuinely insertion-ordered view, for Default/All only.
+    //
+    // The defect this fixes: Default and All used to read straight off
+    // _snapshot.Values, and a FrozenDictionary lays its values out by
+    // whatever internal hash-bucket order makes lookup fastest — NOT
+    // insertion order, despite Default's own doc comment promising "the
+    // first registered provider". With exactly one provider installed the
+    // two orders can't disagree, so this went unnoticed until a kiosk had
+    // BOTH a mock card-terminal plugin and the real one active at once: with
+    // no PAYMENT_PROVIDER setting to disambiguate, "cc" payments landed on
+    // whichever of the two the hash order happened to put first — the mock,
+    // on that kiosk — and the customer's card was never actually sent to the
+    // terminal. Silently: the mock answers "success" like a real one would.
+    //
+    // A plain array, not ImmutableArray<TProvider> — that's a struct, and a
+    // struct field cannot be marked volatile in C#. An array reference can:
+    // same trick _snapshot already relies on (a FrozenDictionary is a
+    // reference type too), and the "immutable" part is enforced by
+    // discipline here rather than by the type system — Register only ever
+    // publishes a freshly built array, never mutates one in place.
+    //
+    // Holds PROVIDERS, not keys: All hands back providers, and building that
+    // array fresh on every call (looking each key up in _snapshot) would
+    // undo the very "cheap repeated read" this registry exists for. Rebuilt
+    // alongside _snapshot inside the same lock, so the two can never
+    // disagree about what is registered.
+    private volatile TProvider[] _ordered = [];
+
     private readonly Lock _writeLock = new();
 
     /// <summary>
     /// Last registration for a given <see cref="IKeyedProvider.Key"/> wins,
     /// so a site can ship a plugin that deliberately shadows a built-in
     /// provider by reusing its key.
+    ///
+    /// Re-registering an EXISTING key replaces the value in place rather than
+    /// moving it to the end — "last write wins" is about which instance
+    /// answers for that key, not about which plugin loaded most recently
+    /// jumping the queue for <see cref="Default"/>.
     /// </summary>
     public void Register(TProvider provider)
     {
@@ -67,6 +101,24 @@ public abstract class ProviderRegistry<TProvider> where TProvider : class, IKeye
                 [provider.Key] = provider,
             };
             _snapshot = next.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+
+            var current = _ordered;
+            var existingIndex = Array.FindIndex(
+                current, p => string.Equals(p.Key, provider.Key, StringComparison.OrdinalIgnoreCase));
+
+            if (existingIndex >= 0)
+            {
+                var replaced = (TProvider[])current.Clone();
+                replaced[existingIndex] = provider;
+                _ordered = replaced;
+            }
+            else
+            {
+                var appended = new TProvider[current.Length + 1];
+                Array.Copy(current, appended, current.Length);
+                appended[current.Length] = provider;
+                _ordered = appended;
+            }
         }
     }
 
@@ -74,22 +126,36 @@ public abstract class ProviderRegistry<TProvider> where TProvider : class, IKeye
     public TProvider? Get(string? key) =>
         string.IsNullOrWhiteSpace(key) ? null : _snapshot.GetValueOrDefault(key);
 
-    /// <summary>The first registered provider — a reasonable default when a site has installed exactly one, which is the common case.</summary>
-    public TProvider? Default => _snapshot.Count > 0 ? _snapshot.Values[0] : null;
+    /// <summary>
+    /// The first REGISTERED provider — a reasonable default when a site has
+    /// installed exactly one, which is the common case. With two or more
+    /// providers of the same concern active and no settings key to pick
+    /// between them, "first" means the order they actually loaded in, not an
+    /// implementation detail of how the lookup table is laid out — see the
+    /// field comment on <c>_ordered</c> for the bug that shape of ambiguity
+    /// caused when left unspecified.
+    /// </summary>
+    public TProvider? Default => _ordered.Length > 0 ? _ordered[0] : null;
 
     /// <summary>
     /// What endpoints should call: the provider a settings key names, or the
     /// single installed one when that key is unset or names something no
     /// longer installed. Saves every call site from re-writing
     /// <c>Get(key) ?? Default</c>.
+    ///
+    /// When more than one provider of this concern is active, this is a
+    /// GUESS, not a decision — see <see cref="Default"/>. A site running two
+    /// payment plugins at once should set the settings key explicitly; this
+    /// exists so a bare install with exactly one plugin needs no setting at
+    /// all, not so two can be told apart by luck.
     /// </summary>
     public TProvider? Resolve(string? key) => Get(key) ?? Default;
 
     /// <summary>
-    /// Every registered provider. Returns the snapshot's own backing array
-    /// directly rather than copying — safe because a FrozenDictionary's
-    /// Values never change after it's built, so there's nothing for a caller
-    /// to accidentally corrupt.
+    /// Every registered provider, in the order it was first registered.
+    /// Returns the immutable array directly rather than copying — safe
+    /// because it is never mutated after a Register call publishes it, only
+    /// ever replaced by a new one.
     /// </summary>
-    public IReadOnlyCollection<TProvider> All => _snapshot.Values;
+    public IReadOnlyCollection<TProvider> All => _ordered;
 }

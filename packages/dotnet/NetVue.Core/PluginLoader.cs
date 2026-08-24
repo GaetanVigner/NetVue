@@ -16,6 +16,8 @@ public sealed record LoadedPlugin(string FolderName, IAppModule Module, string C
 /// </summary>
 public static class PluginLoader
 {
+    private static readonly IReadOnlyDictionary<string, string> EmptySettings = new Dictionary<string, string>();
+
     /// <param name="pluginsRoot">Directory whose subfolders are scanned.</param>
     /// <param name="progress">Optional startup-overlay reporter.</param>
     /// <param name="services">
@@ -24,8 +26,30 @@ public static class PluginLoader
     /// host's swappable provider, not a snapshot: plugins loaded later in this
     /// same pass haven't registered theirs yet.
     /// </param>
+    /// <param name="readActivationSettings">
+    /// Read once, before initialising anything, to decide WHICH plugins get
+    /// <see cref="IAppModule.InitializeAsync"/> called at all.
+    ///
+    /// **The bug this closes.** InitializeAsync is where a plugin registers
+    /// into a shared registry — a payment provider, a printer, a loyalty
+    /// integration — or otherwise starts touching the outside world. It used
+    /// to run for every discovered plugin unconditionally, with activation
+    /// checked only afterwards, downstream, to decide whether to expose the
+    /// plugin's routes and UI. That gated visibility, not existence: a card
+    /// payment provider an operator had switched OFF still registered itself
+    /// and could still be chosen to handle a real transaction — reporting
+    /// success to the kiosk while no money changed hands anywhere. A
+    /// disabled plugin must not exist for anything downstream to pick, not
+    /// merely stay unlisted.
+    ///
+    /// Null means "no activation store wired up" — every plugin behaves as
+    /// if fully enabled by its own default, matching the framework's
+    /// existing behaviour for an application that never wired up
+    /// <c>NetVueHostOptions.ActivationStore</c> at all.
+    /// </param>
     public static async Task<IReadOnlyList<LoadedPlugin>> LoadAllAsync(
-        string pluginsRoot, StartupProgress? progress = null, IServiceProvider? services = null)
+        string pluginsRoot, StartupProgress? progress = null, IServiceProvider? services = null,
+        Func<IReadOnlyDictionary<string, string>>? readActivationSettings = null)
     {
         var loaded = new List<LoadedPlugin>();
         if (!Directory.Exists(pluginsRoot))
@@ -66,6 +90,17 @@ public static class PluginLoader
             candidates.Add((folderName, pluginDir, module));
         }
 
+        // Resolved from every INSTANTIATED candidate, before any of them is
+        // initialised. Name/RequiredPlugins/EnabledByDefault/CanBeDisabled are
+        // plain properties on the module PASS 1 already created — none of
+        // them need InitializeAsync to have run, which is exactly what makes
+        // it possible to decide activation before touching the outside world.
+        var descriptors = candidates
+            .Select(c => new PluginActivationDescriptor(
+                c.Module.Name, c.Module.RequiredPlugins, c.Module.EnabledByDefault, c.Module.CanBeDisabled))
+            .ToList();
+        var activation = PluginActivation.Resolve(descriptors, readActivationSettings?.Invoke() ?? EmptySettings);
+
         // PASS 2 — initialise parents before children, skipping anything whose
         // requirements are absent.
         var present = candidates.Select(c => c.Module.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -83,15 +118,31 @@ public static class PluginLoader
                 continue;
             }
 
+            // Before InitializeAsync, so a plugin that needs a host service
+            // to decide *whether* to register itself has it available there.
+            // Unconditional even when off: UseServices only stores a
+            // reference on real plugins (see e.g. PaymentTerminal's), and a
+            // disabled plugin switched back on later must not need a restart
+            // to have one.
+            if (services is not null)
+            {
+                module.UseServices(services);
+            }
+
+            if (!(activation.GetValueOrDefault(module.Name)?.IsEnabled ?? true))
+            {
+                // Not initialised — see readActivationSettings's doc comment
+                // for why this is a correctness fix, not just tidiness. Still
+                // added to `loaded` below: its own settings must stay
+                // editable, and switching it back on later needs it tracked
+                // without a rescan.
+                progress?.Report($"{folderName}: désactivé");
+                loaded.Add(new LoadedPlugin(folderName, module, Path.Combine(pluginDir, "client", "dist")));
+                continue;
+            }
+
             try
             {
-                // Before InitializeAsync, so a plugin that needs a host service
-                // to decide *whether* to register itself has it available there.
-                if (services is not null)
-                {
-                    module.UseServices(services);
-                }
-
                 await module.InitializeAsync();
             }
             catch (Exception ex)

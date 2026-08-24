@@ -81,6 +81,20 @@ public class NetVueJsonContextTests
             JsonSerializer.Serialize(status, CombinedOptions));
     }
 
+    [Fact]
+    public void BackgroundServiceReportArray_SerializesIdenticallyToReflection()
+    {
+        BackgroundServiceReport[] reports =
+        [
+            new("catalog-cache", nameof(BackgroundServiceState.Running), "", 0),
+            new("housekeeping", nameof(BackgroundServiceState.Faulted), "boom", 3),
+        ];
+
+        Assert.Equal(
+            JsonSerializer.Serialize(reports, ReflectionOptions),
+            JsonSerializer.Serialize(reports, CombinedOptions));
+    }
+
     // DispatchToPluginAsync serializes whatever a plugin's own handler
     // returned — a type NetVueJsonContext was never told about. The combined
     // resolver has to fall through to reflection for that case rather than

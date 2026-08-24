@@ -1,24 +1,37 @@
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace NetVue.Core;
 
 /// <summary>
 /// Lets a plugin register one handler per endpoint instead of a single
 /// HandleApiRequestAsync override with a manual if/switch on subPath — call
-/// api.MapGet/MapPost once per endpoint from IAppModule.MapApi, the same way
-/// a NetVue.Host app itself wires up its own routes.
+/// api.MapGet/MapPost/... once per endpoint from IAppModule.MapApi, the same
+/// way a NetVue.Host app itself wires up its own routes.
 ///
-/// GET handlers take just the query string, since that's all a GET has;
-/// POST handlers take the whole <see cref="PluginApiRequest"/> so they can
-/// read the body. Verb and sub-path together identify a handler, so the same
-/// sub-path can have both (a REST-shaped "GET /x, POST /x" pair).
+/// Two parameter shapes, chosen by whether the verb conventionally carries a
+/// body: GET and HEAD handlers take just the query string; POST, PUT, PATCH
+/// and DELETE handlers take the whole <see cref="PluginApiRequest"/> so they
+/// can read it. Verb and sub-path together identify a handler, so the same
+/// sub-path can answer more than one verb (a REST-shaped "GET /x, PUT /x,
+/// DELETE /x" trio for one resource).
+///
+/// No MapOptions: OPTIONS on this framework's API surface is a CORS
+/// preflight concern, handled (if at all) by host-level middleware in front
+/// of every plugin, not a thing an individual plugin endpoint answers.
 /// </summary>
 public interface IPluginApiBuilder
 {
     void MapGet(string subPath, Func<IReadOnlyDictionary<string, string>, object?> handler);
 
     void MapGet(string subPath, Func<IReadOnlyDictionary<string, string>, Task<object?>> handler);
+
+    /// <summary>Same shape as <see cref="MapGet(string, Func{IReadOnlyDictionary{string, string}, object})"/> — HEAD never has a body to read either.</summary>
+    void MapHead(string subPath, Func<IReadOnlyDictionary<string, string>, object?> handler);
+
+    void MapHead(string subPath, Func<IReadOnlyDictionary<string, string>, Task<object?>> handler);
 
     /// <summary>
     /// Read the posted body with <c>request.ReadJson&lt;T&gt;()</c>. Returning
@@ -29,27 +42,86 @@ public interface IPluginApiBuilder
     void MapPost(string subPath, Func<PluginApiRequest, object?> handler);
 
     void MapPost(string subPath, Func<PluginApiRequest, Task<object?>> handler);
+
+    /// <summary>Same shape as <see cref="MapPost(string, Func{PluginApiRequest, object})"/> — a full replacement of the resource.</summary>
+    void MapPut(string subPath, Func<PluginApiRequest, object?> handler);
+
+    void MapPut(string subPath, Func<PluginApiRequest, Task<object?>> handler);
+
+    /// <summary>Same shape as <see cref="MapPost(string, Func{PluginApiRequest, object})"/> — a partial update.</summary>
+    void MapPatch(string subPath, Func<PluginApiRequest, object?> handler);
+
+    void MapPatch(string subPath, Func<PluginApiRequest, Task<object?>> handler);
+
+    /// <summary>
+    /// Same shape as <see cref="MapPost(string, Func{PluginApiRequest, object})"/> —
+    /// DELETE isn't required to carry a body, but some clients send filter
+    /// criteria in one, so the handler gets the full request rather than
+    /// only the query, same as PUT/PATCH.
+    /// </summary>
+    void MapDelete(string subPath, Func<PluginApiRequest, object?> handler);
+
+    void MapDelete(string subPath, Func<PluginApiRequest, Task<object?>> handler);
 }
 
 internal sealed class PluginApiBuilder : IPluginApiBuilder
 {
-    // Keyed by verb + sub-path so "GET /current" and "POST /current" can
+    // Keyed by verb + sub-path so "GET /current" and "PUT /current" can
     // coexist. Case-insensitive on the sub-path: it comes off a URL, and a
-    // 404 over capitalisation is never the behaviour anyone wants.
+    // 404 over capitalisation is never the behaviour anyone wants. Adding a
+    // verb costs one more string literal here, nothing structural — the
+    // lookup in DispatchAsync doesn't know or care how many distinct verbs
+    // are registered.
     private readonly Dictionary<(string Method, string SubPath), Func<PluginApiRequest, Task<object?>>> _handlers = new(
         new HandlerKeyComparer());
 
+    private void MapQueryOnly(string method, string subPath, Func<IReadOnlyDictionary<string, string>, object?> handler) =>
+        _handlers[(method, subPath)] = request => Task.FromResult(handler(request.Query));
+
+    private void MapQueryOnly(string method, string subPath, Func<IReadOnlyDictionary<string, string>, Task<object?>> handler) =>
+        _handlers[(method, subPath)] = request => handler(request.Query);
+
+    private void MapWithBody(string method, string subPath, Func<PluginApiRequest, object?> handler) =>
+        _handlers[(method, subPath)] = request => Task.FromResult(handler(request));
+
+    private void MapWithBody(string method, string subPath, Func<PluginApiRequest, Task<object?>> handler) =>
+        _handlers[(method, subPath)] = handler;
+
     public void MapGet(string subPath, Func<IReadOnlyDictionary<string, string>, object?> handler) =>
-        _handlers[("GET", subPath)] = request => Task.FromResult(handler(request.Query));
+        MapQueryOnly("GET", subPath, handler);
 
     public void MapGet(string subPath, Func<IReadOnlyDictionary<string, string>, Task<object?>> handler) =>
-        _handlers[("GET", subPath)] = request => handler(request.Query);
+        MapQueryOnly("GET", subPath, handler);
+
+    public void MapHead(string subPath, Func<IReadOnlyDictionary<string, string>, object?> handler) =>
+        MapQueryOnly("HEAD", subPath, handler);
+
+    public void MapHead(string subPath, Func<IReadOnlyDictionary<string, string>, Task<object?>> handler) =>
+        MapQueryOnly("HEAD", subPath, handler);
 
     public void MapPost(string subPath, Func<PluginApiRequest, object?> handler) =>
-        _handlers[("POST", subPath)] = request => Task.FromResult(handler(request));
+        MapWithBody("POST", subPath, handler);
 
     public void MapPost(string subPath, Func<PluginApiRequest, Task<object?>> handler) =>
-        _handlers[("POST", subPath)] = handler;
+        MapWithBody("POST", subPath, handler);
+
+    public void MapPut(string subPath, Func<PluginApiRequest, object?> handler) =>
+        MapWithBody("PUT", subPath, handler);
+
+    public void MapPut(string subPath, Func<PluginApiRequest, Task<object?>> handler) =>
+        MapWithBody("PUT", subPath, handler);
+
+    public void MapPatch(string subPath, Func<PluginApiRequest, object?> handler) =>
+        MapWithBody("PATCH", subPath, handler);
+
+    public void MapPatch(string subPath, Func<PluginApiRequest, Task<object?>> handler) =>
+        MapWithBody("PATCH", subPath, handler);
+
+    public void MapDelete(string subPath, Func<PluginApiRequest, object?> handler) =>
+        MapWithBody("DELETE", subPath, handler);
+
+    public void MapDelete(string subPath, Func<PluginApiRequest, Task<object?>> handler) =>
+        MapWithBody("DELETE", subPath, handler);
 
     /// <summary>
     /// Scans <paramref name="instance"/> for public instance methods marked
@@ -232,10 +304,106 @@ internal sealed class PluginApiBuilder : IPluginApiBuilder
         };
     }
 
-    public Task<object?> DispatchAsync(PluginApiRequest request) =>
-        _handlers.TryGetValue((request.Method, request.SubPath), out var handler)
-            ? handler(request)
-            : Task.FromResult<object?>(null);
+    /// <summary>
+    /// A route that matched nothing. One instance for the whole process
+    /// rather than a fresh <c>Task.FromResult(null)</c> per miss: a probe
+    /// loop or a stale client hitting a removed endpoint is exactly the
+    /// traffic pattern that would otherwise allocate a Task per request for
+    /// a result that is always the same null.
+    /// </summary>
+    private static readonly Task<object?> NotHandled = Task.FromResult<object?>(null);
+
+    /// <summary>
+    /// Set by <see cref="Freeze"/> once this builder is known to be immutable
+    /// (i.e. it is being cached and reused across requests). Null for a
+    /// builder still being mapped, or for a module that opted into
+    /// per-request remapping — in both cases <see cref="_handlers"/> is the
+    /// live table and reading it is correct.
+    /// </summary>
+    private FrozenDictionary<(string Method, string SubPath), Func<PluginApiRequest, Task<object?>>>? _frozen;
+
+    private void Freeze() => _frozen = _handlers.ToFrozenDictionary(new HandlerKeyComparer());
+
+    public Task<object?> DispatchAsync(PluginApiRequest request)
+    {
+        var key = (request.Method, request.SubPath);
+
+        // Two explicit paths rather than one through IReadOnlyDictionary:
+        // this is the single hottest line in the framework, and an interface
+        // dispatch on TryGetValue would cost more than the branch does.
+        if (_frozen is { } frozen)
+        {
+            return frozen.TryGetValue(key, out var frozenHandler) ? frozenHandler(request) : NotHandled;
+        }
+
+        return _handlers.TryGetValue(key, out var handler) ? handler(request) : NotHandled;
+    }
+
+    /// <summary>
+    /// One built, frozen dispatch table per module instance, keyed weakly so
+    /// unloading a plugin's <see cref="System.Runtime.Loader.AssemblyLoadContext"/>
+    /// is not held up by this cache.
+    ///
+    /// <see cref="ConditionalWeakTable{TKey, TValue}"/> rather than a
+    /// <c>ConcurrentDictionary</c> for exactly that reason: the key is a
+    /// plugin-authored object living in a collectible load context, and a
+    /// strong reference from a static field in NetVue.Core (which lives in
+    /// the Default context) would pin that context for the life of the
+    /// process — turning a cache into a leak, and defeating
+    /// <see cref="PluginLoadContext"/>'s whole point.
+    /// </summary>
+    private static readonly ConditionalWeakTable<IAppModule, PluginApiBuilder> BuilderCache = new();
+
+    /// <summary>
+    /// The dispatch entry point behind <see cref="IAppModule.HandleApiRequestAsync"/>'s
+    /// default implementation.
+    ///
+    /// **Why this is cached now.** That default implementation used to build
+    /// a fresh <see cref="PluginApiBuilder"/>, re-run
+    /// <see cref="MapAttributed"/>'s delegate binding and re-run the module's
+    /// <see cref="IAppModule.MapApi"/> on every single request — roughly 1.5 KB
+    /// allocated per request purely to rediscover a routing table that had
+    /// not changed. The mapping is a function of the module instance, and
+    /// every handler shape the contract documents takes everything it needs
+    /// from the <see cref="PluginApiRequest"/> argument handed to it at
+    /// dispatch time, not from anything captured at map time — see the
+    /// Calculator and Weather plugins in samples/DemoApp for both shapes.
+    ///
+    /// A module that genuinely needs the old behaviour — one whose MapApi
+    /// closes over state that changes between requests — says so by
+    /// returning true from <see cref="IAppModule.RemapApiPerRequest"/>, and
+    /// gets exactly what it got before. That is the one case where freezing
+    /// would silently change behaviour, so it is opt-out rather than
+    /// unconditional.
+    /// </summary>
+    internal static Task<object?> DispatchAsync(IAppModule module, PluginApiRequest request)
+    {
+        if (module.RemapApiPerRequest)
+        {
+            return BuildFor(module).DispatchAsync(request);
+        }
+
+        // GetValue's factory can run more than once under contention, but only
+        // one result is ever published and each run produces a complete,
+        // independent table — so a race costs a discarded build, never a
+        // half-mapped one. A build that throws (a malformed [PluginApi]
+        // signature) stores nothing, so the next request re-throws exactly as
+        // it did before this cache existed.
+        return BuilderCache.GetValue(module, static m =>
+        {
+            var builder = BuildFor(m);
+            builder.Freeze();
+            return builder;
+        }).DispatchAsync(request);
+    }
+
+    private static PluginApiBuilder BuildFor(IAppModule module)
+    {
+        var builder = new PluginApiBuilder();
+        builder.MapAttributed(module);
+        module.MapApi(builder);
+        return builder;
+    }
 
     private sealed class HandlerKeyComparer : IEqualityComparer<(string Method, string SubPath)>
     {

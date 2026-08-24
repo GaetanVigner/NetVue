@@ -142,6 +142,97 @@ public class PluginLoaderTests
         }
     }
 
+    /// <summary>
+    /// The bug this pins: InitializeAsync used to run for every discovered
+    /// plugin regardless of activation, with the activation check applied
+    /// only afterwards to decide whether to expose the plugin's routes and
+    /// UI. That gated visibility, not existence — a plugin an operator had
+    /// switched off (a mock payment provider, say) still registered itself
+    /// into whatever shared registry its InitializeAsync touches, and could
+    /// still be picked up and used for real. TestPluginModule's own Name
+    /// flips from NotInitializedName to InitializedName only once
+    /// InitializeAsync has actually run, which is what makes "was this
+    /// initialised at all" observable from outside its AssemblyLoadContext.
+    /// </summary>
+    [Fact]
+    public async Task LoadAllAsync_DoesNotCallInitializeAsync_WhenThePluginIsDisabled()
+    {
+        var root = CreateTempDir();
+        try
+        {
+            var pluginDir = Path.Combine(root, "FakePlugin");
+            CopyFakePluginAssembly(pluginDir);
+
+            var progress = new StartupProgress();
+            var settings = new Dictionary<string, string>
+            {
+                // The setting key the framework derives from the module's OWN
+                // Name, which — before InitializeAsync runs — is
+                // TestPluginModule.NotInitializedName.
+                [PluginActivation.SettingKey(TestPluginModule.NotInitializedName)] = "0",
+            };
+
+            var loaded = await PluginLoader.LoadAllAsync(root, progress, readActivationSettings: () => settings);
+
+            var plugin = Assert.Single(loaded);
+            Assert.Equal(TestPluginModule.NotInitializedName, plugin.Module.Name);
+            Assert.Contains("désactivé", progress.Snapshot().Message);
+            Assert.DoesNotContain($"Loaded {TestPluginModule.InitializedName}", progress.Snapshot().Message);
+        }
+        finally
+        {
+            TryDeleteDirectory(root);
+        }
+    }
+
+    /// <summary>
+    /// The other half of the pin above: an explicitly ENABLED plugin still
+    /// gets initialised exactly as before, once a readActivationSettings
+    /// function is actually wired up (not merely omitted, which the existing
+    /// "AndAwaitsInitializeAsync" test already covers).
+    /// </summary>
+    [Fact]
+    public async Task LoadAllAsync_StillCallsInitializeAsync_WhenThePluginIsExplicitlyEnabled()
+    {
+        var root = CreateTempDir();
+        try
+        {
+            var pluginDir = Path.Combine(root, "FakePlugin");
+            CopyFakePluginAssembly(pluginDir);
+
+            var progress = new StartupProgress();
+            var settings = new Dictionary<string, string>
+            {
+                [PluginActivation.SettingKey(TestPluginModule.NotInitializedName)] = "1",
+            };
+
+            var loaded = await PluginLoader.LoadAllAsync(root, progress, readActivationSettings: () => settings);
+
+            var plugin = Assert.Single(loaded);
+            Assert.Equal(TestPluginModule.InitializedName, plugin.Module.Name);
+        }
+        finally
+        {
+            TryDeleteDirectory(root);
+        }
+    }
+
+    /// <summary>Same copy performed by the two tests above and the pre-existing "AndAwaitsInitializeAsync" test.</summary>
+    private static void CopyFakePluginAssembly(string pluginDir)
+    {
+        var binDir = Path.Combine(pluginDir, "bin");
+        Directory.CreateDirectory(binDir);
+
+        var sourceAssemblyPath = typeof(TestPluginModule).Assembly.Location;
+        File.Copy(sourceAssemblyPath, Path.Combine(binDir, Path.GetFileName(sourceAssemblyPath)));
+
+        var depsJsonPath = Path.ChangeExtension(sourceAssemblyPath, ".deps.json");
+        if (File.Exists(depsJsonPath))
+        {
+            File.Copy(depsJsonPath, Path.Combine(binDir, Path.GetFileName(depsJsonPath)));
+        }
+    }
+
     private static string CreateTempDir()
     {
         var dir = Path.Combine(Path.GetTempPath(), "netvue-core-tests-" + Guid.NewGuid());
