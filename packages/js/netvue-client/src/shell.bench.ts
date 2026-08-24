@@ -1,6 +1,9 @@
 import { bench, describe } from 'vitest'
 import type { Component } from 'vue'
 import type { CardEntry, MenuEntry, EventHandler } from '@GaetanVigner/plugin-sdk'
+import { registerExtension as realRegisterExtension, getExtensions as realGetExtensions } from './registry.js'
+import { registerCard as realRegisterCard, getCards as realGetCards } from './cards.js'
+import { registerMenuEntry as realRegisterMenuEntry, getMenu as realGetMenu } from './menu.js'
 
 /**
  * The shell-side counterpart to NetVue.Benchmarks.
@@ -16,15 +19,15 @@ import type { CardEntry, MenuEntry, EventHandler } from '@GaetanVigner/plugin-sd
  * Two families of measurement here:
  *
  *  - READ paths (`getExtensions`, `getCards`, `getMenu`): called per render.
- *    Compared against a copy-on-write snapshot, which is the exact fix the
- *    .NET side already shipped.
+ *    The "shipped" rows call the REAL exported functions, so these are
+ *    regression guards -- remove the cache and the numbers collapse onto the
+ *    "today" rows.
  *  - WRITE paths (`registerExtension`, `registerMenuEntry`): called once per
- *    plugin at load, but each one re-sorts or re-scans everything registered so
- *    far, so total startup cost is quadratic in plugin count. Measured at
- *    plugin counts a real deployment reaches (10) and might reach (50).
- *
- * Every "after" implementation is written out in full below rather than
- * described, so the number and the code that produced it stay together.
+ *    plugin at load, but the old shapes re-sorted or re-scanned everything
+ *    registered so far, so startup cost was quadratic in plugin count. These
+ *    rows keep local models, because the registries are module-level singletons
+ *    with no reset and a write benchmark against them would grow one registry to
+ *    millions of entries across iterations.
  *
  *   npx vitest bench --run
  */
@@ -59,47 +62,31 @@ function makeRegistryToday() {
   }
 }
 
-/**
- * Copy-on-write: the sorted component array is materialized when the registry
- * changes, not when it is read, so a render is a Map lookup returning the same
- * array instance every time. Same public behaviour, except callers now get a
- * shared frozen array — which is correct here, since `getExtensions` results
- * are only ever iterated by the render function.
- */
-function makeRegistrySnapshot() {
-  const entries = new Map<string, ExtensionEntry[]>()
-  const snapshots = new Map<string, readonly Component[]>()
 
-  return {
-    registerExtension(pointName: string, c: Component, order = 0): void {
-      const list = entries.get(pointName) ?? []
-      list.push({ component: c, order })
-      list.sort((a, b) => a.order - b.order)
-      entries.set(pointName, list)
-      snapshots.set(pointName, Object.freeze(list.map((entry) => entry.component)))
-    },
-    getExtensions(pointName: string): readonly Component[] {
-      return snapshots.get(pointName) ?? EMPTY
-    },
-  }
-}
 
-const EMPTY: readonly Component[] = Object.freeze([])
-
+// The "after" rows below call the REAL exported functions, not a local copy of
+// them. That turns this file from a demonstration into a regression guard: if
+// the copy-on-write cache is ever removed from registry.ts, cards.ts or menu.ts,
+// these numbers collapse back onto the "today" rows and say so.
+//
+// Only the READ paths can be measured against the real implementations. The
+// registries are module-level singletons with no reset, so a write benchmark
+// against them would accumulate state across iterations and measure a registry
+// growing to millions of entries. Those rows keep their local models, and say so.
 describe('getExtensions — called once per <ExtensionPoint> per render', () => {
   const today = makeRegistryToday()
-  const snapshot = makeRegistrySnapshot()
   for (let i = 0; i < 12; i++) {
     today.registerExtension('header', component, i)
-    snapshot.registerExtension('header', component, i)
+    realRegisterExtension('bench-header', component, i)
   }
+  realGetExtensions('bench-header') // warm the snapshot, as a real first render would
 
   bench('today: map() a fresh array per call', () => {
     today.getExtensions('header')
   })
 
-  bench('snapshot: return the shared array', () => {
-    snapshot.getExtensions('header')
+  bench('shipped: registry.ts copy-on-write', () => {
+    realGetExtensions('bench-header')
   })
 })
 
@@ -117,12 +104,10 @@ describe('getCards — spread + sort on every call', () => {
   }
   lists.set('dashboard', list)
 
-  // The sorted result cannot change unless a card is registered, and
-  // registration is explicitly documented as "call after plugin loading
-  // finishes — registration isn't reactive".
-  const cached = Object.freeze(
-    [...list.values()].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0)),
-  )
+  for (let i = 0; i < 12; i++) {
+    realRegisterCard({ id: `bench-${i}`, listName: 'bench-dashboard', component, priority: i } as CardEntry)
+  }
+  realGetCards('bench-dashboard') // warm the snapshot
 
   bench('today: spread + sort per call', () => {
     ;[...(lists.get('dashboard')?.values() ?? [])].sort(
@@ -130,8 +115,8 @@ describe('getCards — spread + sort on every call', () => {
     )
   })
 
-  bench('snapshot: return the sorted array', () => {
-    void cached
+  bench('shipped: cards.ts copy-on-write', () => {
+    realGetCards('bench-dashboard')
   })
 })
 
@@ -151,16 +136,12 @@ describe('getMenu — rebuilds and re-sorts every category per call', () => {
     menu.set(category, entries)
   }
 
-  const cached: ReadonlyMap<string, MenuEntry[]> = (() => {
-    const sorted = new Map<string, MenuEntry[]>()
-    for (const [category, entries] of menu) {
-      sorted.set(
-        category,
-        [...entries.values()].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0)),
-      )
+  for (const category of ['bench-main', 'bench-tools', 'bench-admin']) {
+    for (let i = 0; i < 8; i++) {
+      realRegisterMenuEntry(menuEntry(`${category}-${i}`, category, i))
     }
-    return sorted
-  })()
+  }
+  realGetMenu() // warm the snapshot
 
   bench('today: rebuild the whole Map per call', () => {
     const sorted = new Map<string, MenuEntry[]>()
@@ -173,13 +154,17 @@ describe('getMenu — rebuilds and re-sorts every category per call', () => {
     void sorted
   })
 
-  bench('snapshot: return the built Map', () => {
-    void cached
+  bench('shipped: menu.ts copy-on-write', () => {
+    realGetMenu()
   })
 })
 
 // ── Write path: registration cost scales with plugin count ───────────────────
 
+// Local models, not the shipped functions: the registries are module-level
+// singletons with no reset, so benchmarking writes against them would grow one
+// registry to millions of entries across iterations and measure that instead.
+// registry.ts now does what the "deferred" row does — sorts once on first read.
 describe('registerExtension x N — re-sorts everything on each call', () => {
   for (const count of [10, 50]) {
     bench(`today: ${count} registrations (sort per call)`, () => {
@@ -202,6 +187,8 @@ describe('registerExtension x N — re-sorts everything on each call', () => {
   }
 })
 
+// Local models, same reason as above. menu.ts now keeps the id -> category
+// index the "indexed" row models.
 describe('registerMenuEntry x N — findById scans every category', () => {
   for (const count of [10, 50]) {
     // Today: every registration calls findById, which walks all categories and

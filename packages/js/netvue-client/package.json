@@ -1,6 +1,6 @@
 {
   "name": "@GaetanVigner/client",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": false,
   "publishConfig": {
     "registry": "http://127.0.0.1:4873",
@@ -29,7 +29,7 @@
     "bench": "vitest bench --run"
   },
   "dependencies": {
-    "@GaetanVigner/plugin-sdk": "^0.2.0"
+    "@GaetanVigner/plugin-sdk": "^0.3.0"
   },
   "peerDependencies": {
     "vue": "^3.4.21",

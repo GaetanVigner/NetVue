@@ -115,3 +115,106 @@ describe('loadPlugins', () => {
     consoleError.mockRestore()
   })
 })
+
+describe('loadPlugins — parallel fetch, ordered registration', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    document.querySelectorAll('link').forEach((link) => link.remove())
+  })
+
+  function dataModule(code: string): string {
+    return `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`
+  }
+
+  // The bundles are now fetched concurrently, so nothing about network timing
+  // orders them any more. Registration must still run in manifest order:
+  // menu and card priorities resolve last-writer-wins at equal priority, and
+  // routes are added in the order plugins ask for them, so a shell whose layout
+  // depended on which bundle happened to arrive first would be a real
+  // regression — and an intermittent one.
+  it('registers in manifest order regardless of which bundle resolves first', async () => {
+    const order: string[] = []
+    vi.stubGlobal('__netvueOrder', order)
+
+    const plugin = (name: string) =>
+      dataModule(`export default function() { globalThis.__netvueOrder.push('${name}'); }`)
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          plugins: [
+            { name: 'first', entryScript: plugin('first'), routes: [] },
+            { name: 'second', entryScript: plugin('second'), routes: [] },
+            { name: 'third', entryScript: plugin('third'), routes: [] },
+          ],
+        }),
+      ),
+    )
+
+    await loadPlugins(fakeRouter())
+
+    expect(order).toEqual(['first', 'second', 'third'])
+  })
+
+  // The sequential loop contained a failure in its try/catch. Promise.allSettled
+  // is what preserves that now — Promise.all would abandon every other plugin
+  // the moment one bundle 404s.
+  it('one plugin failing to load does not stop the others', async () => {
+    const loaded: string[] = []
+    vi.stubGlobal('__netvueLoaded', loaded)
+
+    const good = (name: string) =>
+      dataModule(`export default function() { globalThis.__netvueLoaded.push('${name}'); }`)
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          plugins: [
+            { name: 'ok-before', entryScript: good('ok-before'), routes: [] },
+            { name: 'broken', entryScript: 'https://invalid.invalid/missing.js', routes: [] },
+            { name: 'ok-after', entryScript: good('ok-after'), routes: [] },
+          ],
+        }),
+      ),
+    )
+
+    await loadPlugins(fakeRouter())
+
+    expect(loaded).toEqual(['ok-before', 'ok-after'])
+  })
+
+  // A bundle that downloads fine but throws while registering is a different
+  // failure from one that never arrived, and both must be contained.
+  it('a plugin that throws while registering does not stop the others', async () => {
+    const loaded: string[] = []
+    vi.stubGlobal('__netvueLoaded', loaded)
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          plugins: [
+            {
+              name: 'throws',
+              entryScript: dataModule(`export default function() { throw new Error('boom'); }`),
+              routes: [],
+            },
+            {
+              name: 'survivor',
+              entryScript: dataModule(
+                `export default function() { globalThis.__netvueLoaded.push('survivor'); }`,
+              ),
+              routes: [],
+            },
+          ],
+        }),
+      ),
+    )
+
+    await loadPlugins(fakeRouter())
+
+    expect(loaded).toEqual(['survivor'])
+  })
+})

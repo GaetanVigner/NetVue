@@ -5,6 +5,18 @@ import type { MenuEntry } from '@GaetanVigner/plugin-sdk'
 // name creates it, nothing to predeclare.
 const menu = new Map<string, Map<string, MenuEntry>>()
 
+// id -> category. findById used to answer this by walking every category and
+// probing each one's Map — reconstructing by brute force, on every registration,
+// an index the registry could simply keep.
+const categoryOfId = new Map<string, string>()
+
+// Copy-on-write, same reasoning as registry.ts and cards.ts. getMenu is the most
+// expensive of the three read paths because it rebuilds AND re-sorts every
+// category per call: 0.96 us, against 0.05 us returning the built Map
+// (shell.bench.ts). Its own doc comment already said registration is not
+// reactive, so the result cannot change between registrations.
+let snapshot: ReadonlyMap<string, MenuEntry[]> | null = null
+
 /**
  * Registers (or replaces) one menu entry. A new `id` within `category` is
  * added; an existing `id` — anywhere in the whole menu, not just this
@@ -39,21 +51,29 @@ export function registerMenuEntry(entry: MenuEntry): void {
 
   category.set(entry.id, entry)
   menu.set(entry.category, category)
+  categoryOfId.set(entry.id, entry.category)
+  snapshot = null
 }
 
 function findById(id: string): { category: string; entry: MenuEntry } | undefined {
-  for (const [category, entries] of menu) {
-    const entry = entries.get(id)
-    if (entry) return { category, entry }
-  }
-  return undefined
+  const category = categoryOfId.get(id)
+  if (category === undefined) return undefined
+
+  const entry = menu.get(category)?.get(id)
+  // The index and the menu can only disagree if an entry was removed without
+  // going through registerMenuEntry, which nothing does — but treating a stale
+  // index entry as "not registered" is the safe reading either way.
+  return entry ? { category, entry } : undefined
 }
 
-/** Snapshot of the menu, each category's entries sorted by priority (highest first). Call after plugin loading finishes — registration isn't reactive. */
+/** The menu, each category's entries sorted by priority (highest first). Call after plugin loading finishes — registration isn't reactive. */
 export function getMenu(): ReadonlyMap<string, MenuEntry[]> {
+  if (snapshot) return snapshot
+
   const sorted = new Map<string, MenuEntry[]>()
   for (const [category, entries] of menu) {
     sorted.set(category, [...entries.values()].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0)))
   }
+  snapshot = sorted
   return sorted
 }
