@@ -1,0 +1,81 @@
+name: Probes
+
+# Deliberately manual, and deliberately not part of CI.
+#
+# These measure a latency distribution under concurrency and a per-process
+# working set. Both take minutes, and both move with whatever else the runner is
+# doing — so running them on every push would produce a stream of numbers that
+# look like a trend and are mostly scheduler noise. Worse, it would invite
+# comparing today's run against last week's, which compares two machine states
+# rather than two implementations.
+#
+# The one comparison they support honestly is within a single run, which is why
+# every mode runs here in one job, back to back.
+
+on:
+  workflow_dispatch:
+    inputs:
+      requests:
+        description: "Requests per concurrency level (load) / per flavour (host)"
+        type: string
+        default: "20000"
+
+permissions:
+  contents: read
+
+jobs:
+  probes:
+    name: Load and host probes
+    runs-on: windows-latest
+    # Windows because that is what NetVue ships on, and the loopback stack is a
+    # real part of what the load probe measures — a Linux number would not
+    # transfer.
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build
+        run: dotnet build packages/dotnet/NetVue.Probes -c Release
+
+      - name: Load probe — all three transports, back to back
+        shell: bash
+        run: |
+          for flavour in kestrel kestrel-remap inproc; do
+            echo "## $flavour" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            dotnet run --project packages/dotnet/NetVue.Probes -c Release --no-build -- \
+              load "$flavour" "${{ inputs.requests }}" 2>&1 >/dev/null | tee -a "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Host probe — three flavours, interleaved three times
+        # Interleaved rather than three runs of one flavour then three of the
+        # next: a runner that gets slower partway through would otherwise look
+        # like one flavour beating another.
+        shell: bash
+        run: |
+          echo "## host flavours" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          for pass in 1 2 3; do
+            for flavour in full full-nolog slim; do
+              dotnet run --project packages/dotnet/NetVue.Probes -c Release --no-build -- \
+                host "$flavour" 4000 2>&1 >/dev/null | tee -a "$GITHUB_STEP_SUMMARY"
+            done
+          done
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Note what these numbers are not
+        shell: bash
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'NOTE'
+
+          ---
+
+          A shared CI runner is not a benchmark rig. Read the **ordering** between
+          flavours within this run, and the allocation and working-set columns,
+          which are deterministic. Do not compare a timing here against a timing
+          from another run — that compares two machine states.
+          NOTE
