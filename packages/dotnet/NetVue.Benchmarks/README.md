@@ -608,8 +608,9 @@ mean.
 ### `LoadProbe` — what the micro-optimizations actually buy
 
 Not a BenchmarkDotNet class: concurrency and latency *distribution* are what
-matters here, and BDN reports a mean for one caller at a time. The harness lives
-outside this project for now (see the audit); it drives the real
+matters here, and BDN reports a mean for one caller at a time. It now lives in
+[`NetVue.Probes`](../NetVue.Probes/README.md) — `dotnet run --project
+packages/dotnet/NetVue.Probes -c Release -- load kestrel 20000` — and drives the real
 `IAppModule.HandleApiRequestAsync` behind the same catch-all route, over a
 `CreateSlimBuilder` host with logging cleared so the numbers are the transport's
 own floor rather than the default host's penalty.
@@ -642,6 +643,14 @@ document: the transport is heavy enough to mask every managed-side optimization
 until either concurrency or a transport change exposes it.
 
 ### `netvue-client/src/shell.bench.ts` — the same lesson, in the shell
+
+**Applied since these were measured.** The three read paths now cache a
+copy-on-write snapshot, and the bench's "shipped" rows call the real exported
+functions rather than a local model — so this section is a regression guard, not
+a proposal. Measured against the shipped code: `getExtensions` 1.29x,
+`getCards` 5.08x, `getMenu` 15.23x. Slightly below the model rows below, because
+the real functions also do a Map lookup and a null check.
+
 
 `vitest bench --run` in `packages/js/netvue-client`. The .NET side already
 learned this once: `ProviderRegistry.All` allocated an O(n) snapshot per read
