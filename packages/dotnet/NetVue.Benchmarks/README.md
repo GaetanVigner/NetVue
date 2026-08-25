@@ -393,9 +393,62 @@ generous multi-tenant web scenario — is nowhere near 100 plugins. Left as
 plain LINQ/recursion for readability; re-benchmark here first if that ever
 stops being true rather than assuming it needs work.
 
+### `RouteKeyBenchmarks` — where the dav1d question actually lands
+
+dav1d is fast because it specialises: per block size, per instruction set, with
+runtime dispatch, and hand-written assembly in the inner loops. The question
+"can that approach go further here" is worth answering with measurements rather
+than an opinion, so here is the answer in three parts.
+
+**There is no loop to vectorise.** `grep` for a byte or char loop across
+NetVue.Core and NetVue.Host returns nothing. The only bulk byte movement in the
+whole stack is `Stream.ReadExactly` and `Span.CopyTo` in the fork's custom-scheme
+handler, and both land in `Buffer.Memmove` — already the most tuned routine on
+the machine, with AVX paths. Hand-writing that would mean competing with Intel
+and Microsoft on their own ground, to move bytes that are already moving at
+memory bandwidth.
+
+**The generalisable lesson does apply, once.** dav1d's real principle is that *a
+general routine which does not know what you know is doing work you can delete*.
+The dispatch path has exactly one instance of that: every request hashes
+`request.Method` with `OrdinalIgnoreCase`, when there are six possible verbs, all
+ASCII, all at most seven characters, and Kestrel hands back an interned canonical
+string for each one it recognises.
+
+| Per verb | Mean |
+|---|---:|
+| Hash the string, `OrdinalIgnoreCase` (today) | 5.6 ns |
+| Length + one discriminating character | **3.1 ns** |
+| 64-bit load + compare | **3.1 ns** |
+
+| Full key lookup | Mean |
+|---|---:|
+| `(string, string)`, both hashed IgnoreCase | 33.7 ns |
+| `(Verb, string)`, verb parsed then compared as a byte | **29.1 ns** |
+
+**And the closest thing to the dav1d technique bought nothing.** Packing four
+UTF-16 chars into one 64-bit word and comparing against precomputed constants —
+branch-free on content, one load — measures identically to a plain `switch` on
+length and first character. At three to six characters there is no width to
+exploit; RyuJIT already emits good code for the switch, and the word-compare
+version adds an unaligned read and a mask to arrive at the same place.
+
+**Scale, stated plainly so nobody acts on this by mistake.** The saving is 4.6 ns
+per request, on a dispatch that costs ~110 ns, delivered by an HTTP round trip
+that costs ~182 000 ns. That is **0.0025 %** of a plugin API call. It is real, it
+is measured, and it is not worth the code until the transport changes — at which
+point it becomes 4 % of what remains, and worth revisiting.
+
+**Not adopted, deliberately.** The benchmark stays as the record of why, so the
+next person asking "could we hand-optimise the dispatch key" gets a number
+instead of an argument.
+
 ## What was deliberately not changed, and why
 
-- **Span<T>/unsafe/SIMD**: no bulk byte/char/numeric processing exists
+- **Span<T>/unsafe/SIMD**: still true, and now measured rather than asserted —
+  see `RouteKeyBenchmarks` above, where the one specialisable spot on the hot
+  path saves 4.6 ns per request and the widest-register variant saves nothing at
+  all over a plain switch. No bulk byte/char/numeric processing exists
   anywhere in this codebase to apply them to — no parsing, no hashing, no
   fixed-format buffers. Forcing them onto e.g. string comparisons that are
   already `Ordinal`/`OrdinalIgnoreCase` (already vectorized internally by
