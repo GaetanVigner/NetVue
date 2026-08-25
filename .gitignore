@@ -11,3 +11,8 @@ artifacts-npm/
 
 # Local Verdaccio npm registry state (see tools/verdaccio/) — machine-local, not source
 tools/verdaccio/htpasswd
+
+# BenchmarkDotNet writes its reports here. The numbers that matter are
+# transcribed into packages/dotnet/NetVue.Benchmarks/README.md, which is
+# reviewable; a report from one laptop is not.
+BenchmarkDotNet.Artifacts/
