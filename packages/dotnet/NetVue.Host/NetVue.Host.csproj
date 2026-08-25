@@ -18,7 +18,7 @@
 
 	<PropertyGroup>
 		<PackageId>NetVue.Host</PackageId>
-		<Version>0.10.0</Version>
+		<Version>0.10.1</Version>
 		<Description>Kestrel host for a NetVue app on PhotinoEnhanced: plugin discovery, manifest writing, the startup-status and plugin-API endpoints, window creation. Serves its own assets from a slim host rather than Photino.NET.Server.</Description>
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 		<PackageOutputPath>$(MSBuildThisFileDirectory)..\..\..\artifacts\nuget</PackageOutputPath>
@@ -38,7 +38,7 @@
 		     github.com/GaetanVigner/PhotinoEnhanced and its CHANGES-FROM-UPSTREAM.md.
 		     Namespace and assembly names are unchanged, so this is a package swap
 		     and not a source change. -->
-		<PackageReference Include="PhotinoEnhanced" Version="4.0.0-enhanced.1" />
+		<PackageReference Include="PhotinoEnhanced" Version="4.0.0-enhanced.2" />
 		<!-- Photino.NET.Server is gone: NetVueStaticFileServer replaces it with a
 		     CreateSlimBuilder host, which is both measurably lighter and one fewer
 		     net6.0 dependency on a dormant upstream.
