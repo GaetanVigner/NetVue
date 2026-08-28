@@ -56,7 +56,7 @@ internal static class NetVueStaticFileServer
     /// NetVueHost's catch-all route for why that ordering is not optional).
     /// </summary>
     /// <param name="baseUrl">e.g. <c>http://localhost:8000</c>, for the window to navigate to.</param>
-    public static WebApplication Create(string[] args, out string baseUrl)
+    public static WebApplication Create(string[] args, out string baseUrl, bool crossOriginIsolated = false)
     {
         var port = FindFreePort();
         baseUrl = $"http://localhost:{port}";
@@ -72,6 +72,39 @@ internal static class NetVueStaticFileServer
         builder.Logging.ClearProviders();
 
         var app = builder.Build();
+
+        if (crossOriginIsolated)
+        {
+            // What SharedArrayBuffer -- and therefore WebAssembly threads -- is
+            // gated behind. An engine-class WASM module (an Emscripten port of a
+            // real game engine, say) is single-threaded without this, which for
+            // that class of workload is the difference between running and not.
+            //
+            // Measured rather than assumed, against this WebView: with these
+            // three headers `crossOriginIsolated` and `SharedArrayBuffer` both
+            // come back true, and without them both are false. No Chromium
+            // feature flag is needed -- and passing one instead would be worse
+            // than useless, since --enable-features=SharedArrayBuffer grants
+            // shared memory WITHOUT isolation, i.e. with the Spectre mitigations
+            // it exists to require turned off.
+            //
+            // On EVERY response, not just the document: once COEP require-corp
+            // is in force a subresource that does not carry CORP is blocked
+            // outright.
+            //
+            // Off by default because it is not free: require-corp blocks any
+            // cross-origin subresource that does not opt in, so an app embedding
+            // a third-party iframe, font or analytics script has to make that
+            // resource CORP-clean first.
+            app.Use(async (context, next) =>
+            {
+                var headers = context.Response.Headers;
+                headers["Cross-Origin-Opener-Policy"] = "same-origin";
+                headers["Cross-Origin-Embedder-Policy"] = "require-corp";
+                headers["Cross-Origin-Resource-Policy"] = "cross-origin";
+                await next();
+            });
+        }
 
         var webRoot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
         var providers = new List<IFileProvider>();

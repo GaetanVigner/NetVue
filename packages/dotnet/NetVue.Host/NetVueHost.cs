@@ -116,7 +116,7 @@ public static class NetVueHost
         // not registering logging providers nothing in this host writes to. It
         // also drops Photino.NET.Server, a net6.0 library whose upstream has not
         // moved since 2026-03-26.
-        var webApp = NetVueStaticFileServer.Create(options.Args, out string baseUrl);
+        var webApp = NetVueStaticFileServer.Create(options.Args, out string baseUrl, options.CrossOriginIsolated);
 
         // Polled by the Vue shell's startup overlay while plugin discovery
         // below runs on a background thread. Deliberately plain HTTP, not a
@@ -248,6 +248,29 @@ public static class NetVueHost
                 .OrderBy(group => group.Plugin, StringComparer.Ordinal)]),
             JsonOptions));
 
+        // Only meaningful with TwoPhaseStartup: completed once, by the
+        // /launch handler below, the moment an operator (or the app itself)
+        // asks to proceed past the pre-launch screen.
+        // RunContinuationsAsynchronously so TrySetResult (running on a
+        // Kestrel request thread) doesn't itself run the phase-2 continuation
+        // inline — that continuation belongs on the background thread
+        // DiscoverPluginsAndWriteManifestAsync/RunTwoPhaseStartupAsync
+        // already runs on, not on a request thread answering /launch.
+        var launchRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (options.TwoPhaseStartup)
+        {
+            // The app's own client calls this — a button on the pre-launch
+            // screen, or an unattended kiosk calling it itself after a
+            // timeout. Idempotent: a second call while phase 2 is already
+            // running (or done) is a no-op, not an error, since a client
+            // retry or a double-click must not matter.
+            webApp.MapPost("/launch", () =>
+            {
+                launchRequested.TrySetResult();
+                return Results.Accepted();
+            });
+        }
+
         // App-owned endpoints (this app's own presentation layer, as opposed
         // to a plugin's) — mapped last so they can freely use more specific
         // routes than the plugin catch-all above without route-ordering
@@ -260,13 +283,25 @@ public static class NetVueHost
         // Started before discovery, not after: the app's own services depend on
         // the app's own container, which is already built, and making them wait
         // on plugin loading would delay the first catalogue refresh behind
-        // however long the slowest plugin takes to initialise.
+        // however long the slowest plugin takes to initialise. For a
+        // TwoPhaseStartup app this list is expected to be empty (see
+        // BackgroundServices's doc comment) — starting an empty list is a
+        // no-op either way.
         backgroundServices.StartAll(options.BackgroundServices);
 
         string wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
-        _ = Task.Run(() => DiscoverPluginsAndWriteManifestAsync(
-            wwwroot, progress, apiModules, settingsModules, services, appServices,
-            options, installed, resolved => activation = resolved, backgroundServices));
+        if (options.TwoPhaseStartup)
+        {
+            _ = Task.Run(() => RunTwoPhaseStartupAsync(
+                wwwroot, progress, apiModules, settingsModules, services, appServices,
+                options, installed, resolved => activation = resolved, backgroundServices, launchRequested));
+        }
+        else
+        {
+            _ = Task.Run(() => DiscoverPluginsAndWriteManifestAsync(
+                wwwroot, progress, apiModules, settingsModules, services, appServices,
+                options, installed, resolved => activation = resolved, backgroundServices));
+        }
 
         string appUrl = options.IsDebugMode ? options.DebugServerUrl : $"{baseUrl}/index.html";
         Console.WriteLine($"Serving Vue app at {appUrl}");
@@ -545,6 +580,172 @@ public static class NetVueHost
         // to reflect every plugin above — that's why the Vue shell waits for
         // Done before fetching the manifest or making any real API call (see
         // the Client's startup/waitForStartup.ts).
+        progress.Complete();
+    }
+
+    /// <summary>
+    /// The <see cref="NetVueHostOptions.TwoPhaseStartup"/> replacement for
+    /// <see cref="DiscoverPluginsAndWriteManifestAsync"/>: the same end state
+    /// (apiModules/settingsModules/manifest.json/appServices all reflecting
+    /// every active plugin, progress marked Done), reached in two stages with
+    /// a real wait in between rather than one uninterrupted pass.
+    ///
+    /// **Phase 1 — pre-launch.** Only <see cref="PluginLoader.Discover"/>
+    /// runs: every plugin's module is instantiated (so its Name,
+    /// RequiredPlugins, settings sections and activation switch are all
+    /// readable and, for activation, WRITABLE — an operator can switch a
+    /// plugin off here and it will simply never be initialised in phase 2),
+    /// but no plugin's <c>ConfigureServices</c> or <c>InitializeAsync</c> has
+    /// run, no plugin background service exists, and nothing from
+    /// <see cref="NetVueHostOptions.ConfigureServicesOnLaunch"/> or
+    /// <see cref="NetVueHostOptions.BackgroundServicesOnLaunch"/> exists
+    /// either — by construction, since this method hasn't asked for them
+    /// yet. <see cref="StartupProgress.MarkAwaitingLaunch"/> tells the Vue
+    /// shell to show its pre-launch screen instead of the loading overlay.
+    ///
+    /// **The wait.** This method's own background thread — not the Photino
+    /// window's message-loop thread, which is already blocked inside
+    /// <c>IWindowRuntime.Run</c> by the time <see cref="Run"/> even gets
+    /// here — simply awaits <paramref name="launchRequested"/>, which the
+    /// <c>POST /launch</c> handler mapped in <see cref="Run"/> completes.
+    ///
+    /// **Phase 2 — launch.** Everything phase 1 deferred, in the same order
+    /// <see cref="DiscoverPluginsAndWriteManifestAsync"/> would have run it
+    /// for a single-phase app, PLUS <see cref="NetVueHostOptions.ConfigureServicesOnLaunch"/>
+    /// (after every plugin's own <c>ConfigureServices</c> — see that
+    /// property's doc comment for why the ordering is reversed from the
+    /// single-phase case) and <see cref="NetVueHostOptions.BackgroundServicesOnLaunch"/>
+    /// (built from the final, fully-composed container, so it can resolve
+    /// whatever either of the above just registered).
+    /// </summary>
+    private static async Task RunTwoPhaseStartupAsync(
+        string wwwroot, StartupProgress progress, ConcurrentDictionary<string, IAppModule> apiModules,
+        ConcurrentDictionary<string, IAppModule> settingsModules,
+        ServiceCollection services, SwappableServiceProvider appServices,
+        NetVueHostOptions options,
+        List<PluginActivationDescriptor> installed,
+        Action<IReadOnlyDictionary<string, PluginActivationStatus>> publishActivation,
+        BackgroundServiceHost backgroundServices,
+        TaskCompletionSource launchRequested)
+    {
+        var pluginsRoot = PluginPathResolver.Resolve();
+
+        // Phase 1: no plugin code beyond its own constructor runs here.
+        var discovered = PluginLoader.Discover(pluginsRoot, progress);
+
+        var descriptors = PluginLoader.DescribeActivation(discovered);
+        installed.AddRange(descriptors);
+        var activation = PluginActivation.Resolve(installed, ReadActivationSettings(options));
+        publishActivation(activation);
+
+        foreach (var plugin in discovered)
+        {
+            // Settings and the activation switch must be visible — and, for
+            // activation, actionable — for every discovered plugin on the
+            // pre-launch screen, active or not; that screen IS the mechanism
+            // for switching one back on.
+            settingsModules[plugin.Module.Name] = plugin.Module;
+        }
+
+        progress.MarkAwaitingLaunch();
+
+        await launchRequested.Task.ConfigureAwait(false);
+
+        progress.BeginLaunch();
+
+        // Re-read: an operator may have flipped a switch on the pre-launch
+        // screen since phase 1 resolved this. InitializeAsync itself also
+        // re-resolves internally (see its own doc comment) — this copy is
+        // what the foreach below and the /plugin-activation endpoint use in
+        // the meantime.
+        var loadedPlugins = await PluginLoader.InitializeAsync(
+            discovered, progress, appServices, () => ReadActivationSettings(options));
+
+        activation = PluginActivation.Resolve(installed, ReadActivationSettings(options));
+        publishActivation(activation);
+
+        var manifestEntries = new List<PluginManifestEntry>();
+        var publishedPluginsDir = Path.Combine(wwwroot, "plugins");
+        if (Directory.Exists(publishedPluginsDir))
+        {
+            Directory.Delete(publishedPluginsDir, recursive: true);
+        }
+
+        foreach (var plugin in loadedPlugins)
+        {
+            var active = activation.GetValueOrDefault(plugin.Module.Name)?.IsEnabled ?? true;
+
+            // ConfigureServices runs regardless — see
+            // DiscoverPluginsAndWriteManifestAsync's identical line for why.
+            plugin.Module.ConfigureServices(services);
+            settingsModules[plugin.Module.Name] = plugin.Module;
+
+            if (!active)
+            {
+                progress.Report($"{plugin.FolderName}: désactivé");
+                continue;
+            }
+
+            apiModules[plugin.FolderName] = plugin.Module;
+
+            foreach (var service in plugin.Module.GetBackgroundServices())
+            {
+                if (!backgroundServices.Start(service))
+                {
+                    progress.Report($"{plugin.FolderName}: service '{service.Name}' déjà démarré");
+                }
+            }
+
+            if (!Directory.Exists(plugin.ClientDistPath))
+            {
+                Console.WriteLine($"Plugin '{plugin.Module.Name}' has no built client bundle at " +
+                    $"'{plugin.ClientDistPath}' — run its client's `npm run build` first. Skipping.");
+                continue;
+            }
+
+            var publishDir = Path.Combine(publishedPluginsDir, plugin.FolderName);
+            CopyDirectory(plugin.ClientDistPath, publishDir);
+
+            var styleSheetPath = Path.Combine(plugin.ClientDistPath, "style.css");
+            var styleSheetUrl = File.Exists(styleSheetPath)
+                ? $"/plugins/{plugin.FolderName}/style.css"
+                : null;
+
+            manifestEntries.Add(new PluginManifestEntry(
+                plugin.Module.Name,
+                $"/plugins/{plugin.FolderName}/{plugin.Module.ClientEntryScript}",
+                plugin.Module.GetRoutes(),
+                styleSheetUrl));
+        }
+
+        // The app's OWN data-touching registrations — deliberately deferred
+        // until an operator actually asked the app to launch, which is the
+        // whole point of TwoPhaseStartup. Runs after every plugin's
+        // ConfigureServices; see that property's doc comment for why.
+        options.ConfigureServicesOnLaunch?.Invoke(services);
+
+        progress.Report("Composing services");
+        appServices.Swap(services.BuildServiceProvider());
+
+        // Built from the FINAL container, so it can resolve anything either
+        // a plugin or ConfigureServicesOnLaunch just registered.
+        if (options.BackgroundServicesOnLaunch is { } factory)
+        {
+            foreach (var service in factory(appServices))
+            {
+                if (!backgroundServices.Start(service))
+                {
+                    progress.Report($"service '{service.Name}' déjà démarré");
+                }
+            }
+        }
+
+        var manifest = new PluginManifest(manifestEntries);
+        Directory.CreateDirectory(wwwroot);
+        File.WriteAllText(
+            Path.Combine(wwwroot, "manifest.json"),
+            JsonSerializer.Serialize(manifest, JsonOptions));
+
         progress.Complete();
     }
 

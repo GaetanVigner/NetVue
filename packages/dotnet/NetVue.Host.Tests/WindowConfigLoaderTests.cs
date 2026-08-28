@@ -132,4 +132,37 @@ public class WindowConfigLoaderTests
             File.Delete(WindowJsonPath);
         }
     }
+
+    // The two new knobs are bound from Window.json like everything else, and the
+    // binding is source-generated (EnableConfigurationBindingGenerator), so a new
+    // property that the generator does not pick up would silently stay at its
+    // default rather than fail.
+    [Fact]
+    public void Bind_ReadsTheGpuAndBrowserArgumentOptions()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["PreferHighPerformanceGpu"] = "true",
+                ["BrowserArguments"] = "--some-flag",
+            })
+            .Build();
+
+        var spec = WindowConfigLoader.Bind(configuration);
+
+        Assert.True(spec.PreferHighPerformanceGpu);
+        Assert.Equal("--some-flag", spec.BrowserArguments);
+    }
+
+    // Defaults matter here more than usual: the discrete GPU costs real battery,
+    // and raw browser arguments are a way to switch security features off.
+    // Neither may become true or non-null by accident.
+    [Fact]
+    public void Bind_LeavesTheGpuAndBrowserArgumentOptionsOffByDefault()
+    {
+        var spec = WindowConfigLoader.Bind(new ConfigurationBuilder().Build());
+
+        Assert.False(spec.PreferHighPerformanceGpu);
+        Assert.Null(spec.BrowserArguments);
+    }
 }

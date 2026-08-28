@@ -21,6 +21,24 @@ internal sealed class PhotinoWindowRuntime : IWindowRuntime
         // matters.
         window.LogVerbosity = spec.LogVerbosity;
 
+        // Composed before anything else touches the window: Photino forwards this
+        // to the engine's command line at creation, so it has no effect if set
+        // afterwards.
+        var browserArguments = string.Join(' ', new[]
+        {
+            // Chromium's own flag for "give me the high-performance adapter".
+            // Verified to move both WebGL2 and WebGPU onto the discrete GPU;
+            // --ignore-gpu-blocklist was tried alongside it and changed nothing,
+            // so it is not included.
+            spec.PreferHighPerformanceGpu ? "--force_high_performance_gpu" : null,
+            spec.BrowserArguments,
+        }.Where(argument => !string.IsNullOrWhiteSpace(argument)));
+
+        if (browserArguments.Length > 0)
+        {
+            window.BrowserControlInitParameters = browserArguments;
+        }
+
         window
             .SetTitle(spec.Title)
             .SetUseOsDefaultSize(false)
