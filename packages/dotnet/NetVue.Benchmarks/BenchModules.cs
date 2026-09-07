@@ -9,9 +9,9 @@ namespace NetVue.Benchmarks;
 /// IAppModule.HandleApiRequestAsync's default implementation the same way
 /// NetVue.Host's catch-all route calls it — once per incoming HTTP request.
 /// </summary>
-internal sealed class RealisticPluginModule : IAppModule
+internal class RealisticPluginModule : IAppModule
 {
-    public string Name => "RealisticPlugin";
+    public virtual string Name => "RealisticPlugin";
 
     public string ClientEntryScript => "index.js";
 
@@ -44,5 +44,33 @@ internal sealed class RealisticPluginModule : IAppModule
     [PluginApi("submit", Method = "POST")]
     public object? Submit(PluginApiRequest request) => request.ReadJson<Payload>();
 
+    // Same dispatch mechanism as the GET/POST endpoints above — a
+    // (verb, subPath) dictionary key and, for [PluginApi], the same cached
+    // delegate fast path — so PluginApiDispatchBenchmarks uses this to show
+    // that directly, rather than just asserting the other verbs cost nothing
+    // extra because the mechanism doesn't distinguish them.
+    [PluginApi("resource", Method = "PUT")]
+    public object? Update(PluginApiRequest request) => request.ReadJson<Payload>();
+
     public sealed record Payload(string Message = "");
+}
+
+/// <summary>
+/// The same plugin, opted into the pre-cache behaviour
+/// (<see cref="IAppModule.RemapApiPerRequest"/>) so
+/// PluginApiDispatchBenchmarks can measure the cached table against the
+/// per-request rebuild it replaced, in one run, without checking out the old
+/// code. This is the permanent "before" column.
+/// </summary>
+// IAppModule is re-listed deliberately. RealisticPluginModule already
+// implements it, and a matching member added only in a derived class does NOT
+// re-map an interface member the base type already satisfied — the first
+// version of this benchmark declared RemapApiPerRequest here without re-listing
+// the interface and measured the cached path twice. Re-implementing the
+// interface on this type is what actually re-maps it.
+internal sealed class RemappingPluginModule : RealisticPluginModule, IAppModule
+{
+    public override string Name => "RemappingPlugin";
+
+    public bool RemapApiPerRequest => true;
 }

@@ -4,6 +4,16 @@ namespace NetVue.Core;
 public sealed record LoadedPlugin(string FolderName, IAppModule Module, string ClientDistPath);
 
 /// <summary>
+/// A plugin whose module has been instantiated but not yet initialised —
+/// the result of <see cref="PluginLoader.Discover"/>. Everything on
+/// <see cref="Module"/> that is a plain property (Name, RequiredPlugins,
+/// EnabledByDefault, CanBeDisabled, GetSettingsSections()) is safe to read
+/// off this; anything that touches the outside world (InitializeAsync) has
+/// deliberately not run yet.
+/// </summary>
+public sealed record DiscoveredPlugin(string FolderName, string PluginDir, IAppModule Module);
+
+/// <summary>
 /// Scans a plugins directory and loads every subfolder that looks like a plugin.
 /// Expected layout per plugin, matching what the netvue-plugin template produces:
 ///   plugins/&lt;FolderName&gt;/bin/&lt;FolderName&gt;.dll
@@ -13,43 +23,47 @@ public sealed record LoadedPlugin(string FolderName, IAppModule Module, string C
 /// whose assembly fails to load, that has no IAppModule implementation, or
 /// whose InitializeAsync() throws, is skipped (logged, and reported via
 /// progress if provided) rather than crashing the host.
+///
+/// **Two stages, exposed separately.** <see cref="Discover"/> (assembly
+/// loading, instantiation — read-only, no plugin code runs) and
+/// <see cref="InitializeAsync"/> (dependency ordering, then each active
+/// plugin's own InitializeAsync — where a plugin actually registers into a
+/// shared registry, opens a connection, starts touching the outside world)
+/// used to be one inseparable pass. They are split so a host can run
+/// discovery ALONE — enough to expose every plugin's settings and
+/// activation switch — well before deciding to run the rest, which is
+/// exactly what <c>NetVueHostOptions.TwoPhaseStartup</c> needs: a
+/// pre-launch screen that shows and lets an operator adjust plugin
+/// configuration without any plugin's InitializeAsync having run at all.
+/// <see cref="LoadAllAsync"/> composes both stages back to back, unchanged,
+/// for the (default) single-phase case.
 /// </summary>
 public static class PluginLoader
 {
-    /// <param name="pluginsRoot">Directory whose subfolders are scanned.</param>
-    /// <param name="progress">Optional startup-overlay reporter.</param>
-    /// <param name="services">
-    /// Handed to each module via <see cref="IAppModule.UseServices"/> before
-    /// its InitializeAsync — how a plugin resolves host services. Pass the
-    /// host's swappable provider, not a snapshot: plugins loaded later in this
-    /// same pass haven't registered theirs yet.
-    /// </param>
-    public static async Task<IReadOnlyList<LoadedPlugin>> LoadAllAsync(
-        string pluginsRoot, StartupProgress? progress = null, IServiceProvider? services = null)
+    private static readonly IReadOnlyDictionary<string, string> EmptySettings = new Dictionary<string, string>();
+
+    /// <summary>
+    /// PASS 1 alone: finds every plugin folder, loads its assembly, and
+    /// instantiates its <see cref="IAppModule"/> — nothing more. No plugin
+    /// code runs beyond its own constructor; UseServices and InitializeAsync
+    /// are both still ahead, in <see cref="InitializeAsync"/>.
+    ///
+    /// Dependencies (<see cref="IAppModule.RequiredPlugins"/>) are NOT
+    /// resolved or ordered here — that needs every module's Name, which is
+    /// exactly what this pass exists to discover; ordering is
+    /// <see cref="InitializeAsync"/>'s job, once every candidate is known.
+    /// </summary>
+    public static IReadOnlyList<DiscoveredPlugin> Discover(string pluginsRoot, StartupProgress? progress = null)
     {
-        var loaded = new List<LoadedPlugin>();
+        var discovered = new List<DiscoveredPlugin>();
         if (!Directory.Exists(pluginsRoot))
         {
-            return loaded;
+            return discovered;
         }
 
         var pluginDirs = Directory.EnumerateDirectories(pluginsRoot).ToList();
         progress?.SetTotal(pluginDirs.Count + 1);
 
-        // Loaded one at a time (not Task.WhenAll) so progress reporting stays
-        // a single readable line at a time. If startup time with many
-        // plugins becomes a real problem, this loop is the place to
-        // parallelize — IAppModule.InitializeAsync being real async is what
-        // makes that safe to do later without further contract changes.
-        // PASS 1 — instantiate everything, initialise nothing.
-        //
-        // Dependencies cannot be checked while loading, because a plugin's
-        // RequiredPlugins names other MODULES and a module's name is only known
-        // once its assembly is loaded. Checking as we went would accept or
-        // reject a child depending on whether its folder happened to sort
-        // before its parent, which is not a property anyone should have to
-        // reason about.
-        var candidates = new List<(string FolderName, string PluginDir, IAppModule Module)>();
         foreach (var pluginDir in pluginDirs)
         {
             var folderName = Path.GetFileName(pluginDir);
@@ -63,11 +77,68 @@ public static class PluginLoader
                 continue;
             }
 
-            candidates.Add((folderName, pluginDir, module));
+            discovered.Add(new DiscoveredPlugin(folderName, pluginDir, module));
         }
 
-        // PASS 2 — initialise parents before children, skipping anything whose
-        // requirements are absent.
+        return discovered;
+    }
+
+    /// <summary>
+    /// Every discovered plugin's activation descriptor — the plain-property
+    /// read <see cref="PluginActivation.Resolve"/> needs, available straight
+    /// off <see cref="Discover"/>'s result with no plugin code run beyond
+    /// what already happened to produce it.
+    /// </summary>
+    public static IReadOnlyList<PluginActivationDescriptor> DescribeActivation(
+        IReadOnlyList<DiscoveredPlugin> discovered) =>
+        [.. discovered.Select(d => new PluginActivationDescriptor(
+            d.Module.Name, d.Module.RequiredPlugins, d.Module.EnabledByDefault, d.Module.CanBeDisabled))];
+
+    /// <param name="discovered">The result of a prior <see cref="Discover"/> call.</param>
+    /// <param name="progress">Optional startup-overlay reporter.</param>
+    /// <param name="services">
+    /// Handed to each module via <see cref="IAppModule.UseServices"/> before
+    /// its InitializeAsync — how a plugin resolves host services. Pass the
+    /// host's swappable provider, not a snapshot: plugins loaded later in this
+    /// same pass haven't registered theirs yet.
+    /// </param>
+    /// <param name="readActivationSettings">
+    /// Read once, before initialising anything, to decide WHICH plugins get
+    /// <see cref="IAppModule.InitializeAsync"/> called at all.
+    ///
+    /// **The bug this closes.** InitializeAsync is where a plugin registers
+    /// into a shared registry — a payment provider, a printer, a loyalty
+    /// integration — or otherwise starts touching the outside world. It used
+    /// to run for every discovered plugin unconditionally, with activation
+    /// checked only afterwards, downstream, to decide whether to expose the
+    /// plugin's routes and UI. That gated visibility, not existence: a card
+    /// payment provider an operator had switched OFF still registered itself
+    /// and could still be chosen to handle a real transaction — reporting
+    /// success to the kiosk while no money changed hands anywhere. A
+    /// disabled plugin must not exist for anything downstream to pick, not
+    /// merely stay unlisted.
+    ///
+    /// Null means "no activation store wired up" — every plugin behaves as
+    /// if fully enabled by its own default, matching the framework's
+    /// existing behaviour for an application that never wired up
+    /// <c>NetVueHostOptions.ActivationStore</c> at all.
+    /// </param>
+    public static async Task<IReadOnlyList<LoadedPlugin>> InitializeAsync(
+        IReadOnlyList<DiscoveredPlugin> discovered, StartupProgress? progress = null, IServiceProvider? services = null,
+        Func<IReadOnlyDictionary<string, string>>? readActivationSettings = null)
+    {
+        var loaded = new List<LoadedPlugin>();
+        var candidates = discovered.Select(d => (d.FolderName, d.PluginDir, d.Module)).ToList();
+
+        // Resolved from every DISCOVERED candidate, before any of them is
+        // initialised. Name/RequiredPlugins/EnabledByDefault/CanBeDisabled are
+        // plain properties on the module Discover already created — none of
+        // them need InitializeAsync to have run, which is exactly what makes
+        // it possible to decide activation before touching the outside world.
+        var descriptors = DescribeActivation(discovered);
+        var activation = PluginActivation.Resolve(descriptors, readActivationSettings?.Invoke() ?? EmptySettings);
+
+        // Parents before children, skipping anything whose requirements are absent.
         var present = candidates.Select(c => c.Module.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var (folderName, pluginDir, module) in OrderByDependency(candidates))
         {
@@ -83,15 +154,31 @@ public static class PluginLoader
                 continue;
             }
 
+            // Before InitializeAsync, so a plugin that needs a host service
+            // to decide *whether* to register itself has it available there.
+            // Unconditional even when off: UseServices only stores a
+            // reference on real plugins (see e.g. PaymentTerminal's), and a
+            // disabled plugin switched back on later must not need a restart
+            // to have one.
+            if (services is not null)
+            {
+                module.UseServices(services);
+            }
+
+            if (!(activation.GetValueOrDefault(module.Name)?.IsEnabled ?? true))
+            {
+                // Not initialised — see readActivationSettings's doc comment
+                // for why this is a correctness fix, not just tidiness. Still
+                // added to `loaded` below: its own settings must stay
+                // editable, and switching it back on later needs it tracked
+                // without a rescan.
+                progress?.Report($"{folderName}: désactivé");
+                loaded.Add(new LoadedPlugin(folderName, module, Path.Combine(pluginDir, "client", "dist")));
+                continue;
+            }
+
             try
             {
-                // Before InitializeAsync, so a plugin that needs a host service
-                // to decide *whether* to register itself has it available there.
-                if (services is not null)
-                {
-                    module.UseServices(services);
-                }
-
                 await module.InitializeAsync();
             }
             catch (Exception ex)
@@ -107,6 +194,18 @@ public static class PluginLoader
 
         return loaded;
     }
+
+    /// <summary>
+    /// <see cref="Discover"/> followed immediately by <see cref="InitializeAsync"/> —
+    /// the single-phase behaviour every NetVue app used before
+    /// <c>NetVueHostOptions.TwoPhaseStartup</c> existed, and still the right
+    /// call for an app that doesn't use it. Kept as one call for source
+    /// compatibility with every existing caller of this method.
+    /// </summary>
+    public static Task<IReadOnlyList<LoadedPlugin>> LoadAllAsync(
+        string pluginsRoot, StartupProgress? progress = null, IServiceProvider? services = null,
+        Func<IReadOnlyDictionary<string, string>>? readActivationSettings = null) =>
+        InitializeAsync(Discover(pluginsRoot, progress), progress, services, readActivationSettings);
 
     /// <summary>
     /// Parents before children, so a child can rely on whatever its parent
@@ -168,10 +267,10 @@ public static class PluginLoader
     /// <summary>
     /// Loads and instantiates a plugin's module WITHOUT initialising it.
     ///
-    /// The split matters: LoadAllAsync has to know every module's Name before
-    /// it can honour RequiredPlugins, and a name is only knowable once the
-    /// assembly is loaded. Initialising here would run children before their
-    /// parents whenever the filesystem happened to list them first.
+    /// The split matters: dependency ordering has to know every module's Name
+    /// before it can honour RequiredPlugins, and a name is only knowable once
+    /// the assembly is loaded. Initialising here would run children before
+    /// their parents whenever the filesystem happened to list them first.
     /// </summary>
     private static (IAppModule? Module, string? FailureReason) TryInstantiateModule(string pluginDir)
     {

@@ -69,12 +69,20 @@ export interface PluginHost {
   // Read access to the same registry registerExtension writes to — useful if
   // this plugin overrides a whole page and wants to still render other
   // plugins' contributions to an extension point that lived inside it.
-  getExtensions(pointName: string): Component[]
+  /**
+   * Readonly because the shell hands back a shared, cached array rather than
+   * building a fresh one per call — see the client's registry.ts for why (this
+   * runs inside a Vue render function). Sorting or splicing the result would
+   * corrupt what every other caller sees; the type says so instead of leaving
+   * it to be discovered.
+   */
+  getExtensions(pointName: string): readonly Component[]
 
   registerMenuEntry(entry: MenuEntry): void
 
   registerCard(entry: CardEntry): void
-  getCards(listName: string): CardEntry[]
+  /** Readonly for the same reason as {@link PluginHost.getExtensions}: a shared, cached array. */
+  getCards(listName: string): readonly CardEntry[]
 
   registerEventHook<TArgs = unknown, TResult = unknown>(
     eventName: string,

@@ -202,3 +202,65 @@ first:
   `registerExtension` registry, for a plugin that overrides a whole page
   but still wants to render what other plugins put into an extension point
   that lived inside it — not currently exercised by any plugin here either.
+
+## Plugin activation and dependencies
+
+Three plugins exist purely to demonstrate activation, and they are wired to be
+switched off rather than to look impressive.
+
+| Plugin | Shows |
+| --- | --- |
+| `Storage` | the parent — provides `IDemoStore`, switchable, on by default |
+| `StorageNotes` | the dependent — `RequiredPlugins => ["Storage"]` |
+| `StorageCloud` | the unhealthy — child of `Storage`, and off by default because it needs an address and a token |
+
+Switch `Storage` off and both children go with it. Ask
+`GET /plugin-activation/impact?plugin=Storage&enable=false` first and the host
+names them, so an operator sees what a switch takes with it *before*
+confirming.
+
+Two behaviours worth understanding, because they are the whole design:
+
+**Intent is stored, effect is derived.** Only the plugin an operator actually
+touched gets a settings key. Switching `Storage` back on restores `StorageNotes`
+but leaves `StorageCloud` off, because somebody switched *that one* off
+deliberately. Cascading by writing the children's keys would erase that
+distinction with no way back.
+
+**A disabled plugin is absent, not hidden.** It never reaches `manifest.json`,
+so its client bundle is never imported and its cards never exist. Nothing on the
+page has to check whether it should be there.
+
+`StorageCloud` reports `NotConfigured`, not `Unavailable` — an operator has a
+field to fill in, not a network to inspect, and one shared "unhealthy" verdict
+for both is what sends them looking in the wrong place.
+
+## Background services
+
+`Storage` also declares one, in `GetBackgroundServices()`. Watch the console:
+`[storage-housekeeping] passe 1`, then a line every five seconds. Ask
+`GET /background-services` for its state, failure count and last error.
+
+The service itself is one `ExecuteAsync` method. Everything that normally goes
+wrong with background work on an appliance is the framework's:
+
+| Hazard | What handles it |
+|---|---|
+| Started twice, two loops on one cache | `BackgroundServiceHost` keys by `Name` and refuses the second |
+| Outlives the app — a ghost process | one linked token, cancelled when the window closes, and thread-pool tasks only |
+| One throw takes the app down | each service isolated; the failure lands in its status |
+| A failed pass ends the loop silently | `PeriodicBackgroundService` retries after `RetryDelay` |
+| A failure retries in a tight spin | `RetryDelay`, shorter than `Interval` but not zero |
+
+Two things worth trying:
+
+- Switch `Storage` off in the settings screen and restart. The loop is not
+  there — services start only for an **active** plugin, so a plugin switched off
+  to stop it reaching something is not still reaching it in the background.
+- Uncomment the `throw` in `HousekeepingService.ExecuteAsync`. The app keeps
+  running, the loop keeps trying, and `/background-services` reports
+  `failureCount` with the message.
+
+An application's own services — not a plugin's — go in
+`NetVueHostOptions.BackgroundServices`. They start as soon as the container is
+built, without waiting for plugin discovery.

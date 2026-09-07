@@ -228,4 +228,234 @@ public class PluginApiDispatchTests
     {
         Assert.Equal("hello", await Get(new ConcreteReturnTypeModule(), "greeting"));
     }
+
+    // ── PUT / PATCH / DELETE / HEAD via MapApi ────────────────────────────
+    //
+    // The dispatch dictionary is keyed by (verb, sub-path) and has always been
+    // verb-agnostic, so these confirm the four extra verbs are genuinely
+    // reachable and independently routed rather than assuming the mechanism
+    // covers them.
+
+    [Fact]
+    public async Task MapHead_DispatchesWithTheQueryOnlyShape()
+    {
+        var result = await ((IAppModule)new RestVerbsModule()).HandleApiRequestAsync(PluginApiRequest.Head("resource"));
+        Assert.Equal("head", result);
+    }
+
+    [Fact]
+    public async Task MapPut_DispatchesAndReadsTheJsonBody()
+    {
+        var result = await ((IAppModule)new RestVerbsModule()).HandleApiRequestAsync(
+            PluginApiRequest.Put("resource", """{"message":"replaced"}"""));
+        Assert.Equal("put:replaced", result);
+    }
+
+    [Fact]
+    public async Task MapPatch_DispatchesAndReadsTheJsonBody()
+    {
+        var result = await ((IAppModule)new RestVerbsModule()).HandleApiRequestAsync(
+            PluginApiRequest.Patch("resource", """{"message":"tweaked"}"""));
+        Assert.Equal("patch:tweaked", result);
+    }
+
+    [Fact]
+    public async Task MapDelete_Dispatches()
+    {
+        var result = await ((IAppModule)new RestVerbsModule()).HandleApiRequestAsync(PluginApiRequest.Delete("resource"));
+        Assert.Equal("deleted", result);
+    }
+
+    // DELETE is not required to carry a body, but some clients send filter
+    // criteria in one — which is why its handler gets the whole request rather
+    // than only the query.
+    [Fact]
+    public async Task MapDelete_CanStillReadABodyWhenOneIsSent()
+    {
+        var result = await ((IAppModule)new RestVerbsModule()).HandleApiRequestAsync(
+            PluginApiRequest.Delete("resourceWithBody", """{"message":"filtered"}"""));
+        Assert.Equal("deleted:filtered", result);
+    }
+
+    // One sub-path answering four verbs through [PluginApi], each independently
+    // — the attribute counterpart to the MapApi rows above.
+    [Fact]
+    public async Task PluginApiAttribute_CoversPutPatchDeleteHead_OnTheSameSubPath()
+    {
+        IAppModule module = new AttributedRestVerbsModule();
+
+        Assert.Equal("head", await module.HandleApiRequestAsync(PluginApiRequest.Head("resource")));
+        Assert.Equal("put:a", await module.HandleApiRequestAsync(
+            PluginApiRequest.Put("resource", """{"message":"a"}""")));
+        Assert.Equal("patch:b", await module.HandleApiRequestAsync(
+            PluginApiRequest.Patch("resource", """{"message":"b"}""")));
+        Assert.Equal("deleted", await module.HandleApiRequestAsync(PluginApiRequest.Delete("resource")));
+    }
+
+    // ── Cached dispatch table ─────────────────────────────────────────────
+
+    // The saving itself: MapApi used to run once per request. Asserting the
+    // COUNT rather than a timing keeps this a real regression test — a future
+    // refactor that reintroduces the per-request rebuild fails here rather
+    // than merely getting slower somewhere no test looks.
+    [Fact]
+    public async Task Dispatch_ByDefault_RunsMapApiOncePerModuleInstance()
+    {
+        var module = new CountingMapApiModule();
+
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Equal("first", await Get(module, "live"));
+        }
+
+        Assert.Equal(1, module.MapCount);
+    }
+
+    // Two instances of the same plugin type must not share a table: the cache
+    // is keyed per instance precisely because handlers can close over `this`.
+    [Fact]
+    public async Task Dispatch_CachesPerInstanceNotPerType()
+    {
+        var first = new CountingMapApiModule { Reading = "alpha" };
+        var second = new CountingMapApiModule { Reading = "beta" };
+
+        Assert.Equal("alpha", await Get(first, "captured"));
+        Assert.Equal("beta", await Get(second, "captured"));
+    }
+
+    // What the opt-out is for, stated as a test rather than only in a doc
+    // comment: with the table frozen, a value captured at map time stays at
+    // its map-time value.
+    [Fact]
+    public async Task Dispatch_ByDefault_FreezesValuesCapturedAtMapTime()
+    {
+        var module = new CountingMapApiModule { Reading = "first" };
+        Assert.Equal("first", await Get(module, "captured"));
+
+        module.Reading = "second";
+
+        Assert.Equal("first", await Get(module, "captured"));
+        Assert.Equal(1, module.MapCount);
+    }
+
+    // A handler that reads its state when CALLED rather than when mapped sees
+    // the change either way — which is why freezing is the safe default.
+    [Fact]
+    public async Task Dispatch_ByDefault_StillSeesStateReadAtCallTime()
+    {
+        var module = new CountingMapApiModule { Reading = "first" };
+        Assert.Equal("first", await Get(module, "live"));
+
+        module.Reading = "second";
+
+        Assert.Equal("second", await Get(module, "live"));
+    }
+
+    [Fact]
+    public async Task Dispatch_WithRemapApiPerRequest_RebuildsEveryTimeAsBefore()
+    {
+        var module = new CountingMapApiModule(remapPerRequest: true) { Reading = "first" };
+        Assert.Equal("first", await Get(module, "captured"));
+
+        module.Reading = "second";
+
+        Assert.Equal("second", await Get(module, "captured"));
+        Assert.Equal(2, module.MapCount);
+    }
+
+    // ── Body: UTF-8 bytes and text are interchangeable ────────────────────
+
+    // The host now supplies BodyUtf8 rather than Body. Both must reach the same
+    // handler with the same parsed result, or the change would be a silent
+    // behaviour break for every plugin that reads a posted body.
+    [Fact]
+    public async Task Dispatch_WithUtf8Body_ParsesTheSameAsATextBody()
+    {
+        IAppModule module = new BodyReadingModule();
+        var json = """{"message":"salut"}""";
+
+        var fromText = await module.HandleApiRequestAsync(PluginApiRequest.Post("echo", json));
+        var fromBytes = await module.HandleApiRequestAsync(new PluginApiRequest
+        {
+            Method = "POST",
+            SubPath = "echo",
+            BodyUtf8 = System.Text.Encoding.UTF8.GetBytes(json),
+        });
+
+        Assert.Equal("salut", fromText);
+        Assert.Equal("salut", fromBytes);
+    }
+
+    // Non-ASCII is the case a transcoding mistake actually shows up in — an
+    // off-by-one in byte-versus-char counting passes every ASCII test. The
+    // emoji is there for the surrogate pair specifically: it is two UTF-16
+    // code units and four UTF-8 bytes, so any length confusion between the two
+    // representations corrupts it.
+    [Fact]
+    public async Task Dispatch_WithUtf8Body_HandlesMultiByteCharacters()
+    {
+        IAppModule module = new BodyReadingModule();
+        var text = "caf\u00e9 \u2014 \u00e9l\u00e8ve \ud83d\ude80";
+        var json = $"{{\"message\":\"{text}\"}}";
+
+        var result = await module.HandleApiRequestAsync(new PluginApiRequest
+        {
+            Method = "POST",
+            SubPath = "echo",
+            BodyUtf8 = System.Text.Encoding.UTF8.GetBytes(json),
+        });
+
+        Assert.Equal("caf\u00e9 \u2014 \u00e9l\u00e8ve \ud83d\ude80", result);
+    }
+
+    // Body is still readable as text on a request built from bytes — a plugin
+    // that inspects the raw payload rather than deserializing it must keep
+    // working.
+    [Fact]
+    public void Body_OnAUtf8Request_IsReadableAsText()
+    {
+        var json = "{\"message\":\"caf\u00e9\"}";
+        var request = new PluginApiRequest
+        {
+            Method = "POST",
+            SubPath = "echo",
+            BodyUtf8 = System.Text.Encoding.UTF8.GetBytes(json),
+        };
+
+        Assert.Equal(json, request.Body);
+    }
+
+    // And the reverse: BodyUtf8 on a request built from text.
+    [Fact]
+    public void BodyUtf8_OnATextRequest_IsReadableAsBytes()
+    {
+        var json = "{\"message\":\"caf\u00e9\"}";
+        var request = PluginApiRequest.Post("echo", json);
+
+        Assert.Equal(System.Text.Encoding.UTF8.GetBytes(json), request.BodyUtf8.ToArray());
+    }
+
+    [Fact]
+    public void ReadJson_OnAnEmptyUtf8Body_ReturnsDefault()
+    {
+        var request = new PluginApiRequest { Method = "POST", SubPath = "echo" };
+
+        Assert.Null(request.ReadJson<BodyReadingModule.Payload>());
+        Assert.Equal("", request.Body);
+    }
+
+    // Malformed JSON must still return default rather than throw — the
+    // documented contract, now also on the bytes path.
+    [Fact]
+    public void ReadJson_OnMalformedUtf8Body_ReturnsDefault()
+    {
+        var request = new PluginApiRequest
+        {
+            Method = "POST",
+            SubPath = "echo",
+            BodyUtf8 = System.Text.Encoding.UTF8.GetBytes("{not json"),
+        };
+
+        Assert.Null(request.ReadJson<BodyReadingModule.Payload>());
+    }
 }

@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<!-- Flatten output so the host's PluginLoader finds it at plugins/<name>/bin/*.dll,
+		     regardless of build configuration. -->
+		<OutputPath>bin\</OutputPath>
+		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+		<!-- Emits a .deps.json for this plugin so AssemblyDependencyResolver can
+		     resolve any NuGet dependencies beyond the shared Core contract. -->
+		<EnableDynamicLoading>true</EnableDynamicLoading>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- A normal package reference, resolved the same way regardless of where
+		     this plugin ends up on disk — see packages/dotnet/README.md for the
+		     local-feed setup that makes this work with nothing project-local to
+		     keep in sync. -->
+		<PackageReference Include="NetVue.Core" Version="0.6.0" Private="false" ExcludeAssets="runtime" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- Global using for the Core contracts namespace (IAppModule, ModuleRoute, ...) -->
+		<Using Include="NetVue.Core" />
+	</ItemGroup>
+
+	<!-- Building this project also builds its client/ Vue bundle, so a plain
+	     `dotnet build` produces everything NetVueApp.App's PluginLoader expects. -->
+
+	<!-- No client/ bundle: these three exist to demonstrate ACTIVATION and
+	     DEPENDENCY, which are host-side concerns. Adding UI would only obscure
+	     what they are here to show. -->
+
+</Project>

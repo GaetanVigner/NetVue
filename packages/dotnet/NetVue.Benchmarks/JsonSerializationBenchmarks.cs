@@ -31,6 +31,7 @@ public class JsonSerializationBenchmarks
     private PluginManifest _manifest = null!;
     private PluginHealthReport[] _healthReports = null!;
     private StartupStatus _status = null!;
+    private BackgroundServiceReport[] _backgroundServiceReports = null!;
 
     [GlobalSetup]
     public void Setup()
@@ -47,6 +48,9 @@ public class JsonSerializationBenchmarks
             new PluginHealthReport($"Plugin{i}", nameof(PluginHealthState.Healthy), "", true))];
 
         _status = new StartupStatus("Loading Plugin3", 3, 6, false);
+
+        _backgroundServiceReports = [.. Enumerable.Range(0, 5).Select(i =>
+            new BackgroundServiceReport($"service-{i}", nameof(BackgroundServiceState.Running), "", 0))];
     }
 
     [Benchmark(Baseline = true)]
@@ -66,4 +70,12 @@ public class JsonSerializationBenchmarks
 
     [Benchmark]
     public string SerializeStartupStatus_SourceGen() => JsonSerializer.Serialize(_status, CombinedSourceGenOptions);
+
+    [Benchmark]
+    public string SerializeBackgroundServiceReports_Reflection() =>
+        JsonSerializer.Serialize(_backgroundServiceReports, ReflectionOptions);
+
+    [Benchmark]
+    public string SerializeBackgroundServiceReports_SourceGen() =>
+        JsonSerializer.Serialize(_backgroundServiceReports, CombinedSourceGenOptions);
 }

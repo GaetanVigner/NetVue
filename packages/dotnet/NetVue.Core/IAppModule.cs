@@ -98,6 +98,28 @@ public interface IAppModule
     IReadOnlyList<string> RequiredPlugins => [];
 
     /// <summary>
+    /// Whether an operator may switch this plugin off. Defaults to true.
+    ///
+    /// False for a plugin the application cannot run without — one that owns a
+    /// contract everything else depends on. Declaring it here rather than
+    /// leaving the host to special-case names keeps the knowledge with the
+    /// plugin, and makes the switch simply absent from the settings screen
+    /// instead of present and refusing.
+    /// </summary>
+    bool CanBeDisabled => true;
+
+    /// <summary>
+    /// Whether the plugin is active on a fresh install, before anyone opens the
+    /// settings screen. Defaults to true.
+    ///
+    /// False is the right answer for anything that needs configuration to do
+    /// its job — a card terminal with no address, a remote service with no
+    /// token. Shipping such a plugin switched ON means its first act is to
+    /// fail, which is what makes an operator distrust the whole screen.
+    /// </summary>
+    bool EnabledByDefault => true;
+
+    /// <summary>
     /// Whether this plugin can actually do its job right now — a printer is
     /// present, the card terminal answers, the remote API responds.
     ///
@@ -116,6 +138,23 @@ public interface IAppModule
     /// keeps working untouched.
     /// </summary>
     Task<PluginHealth> CheckHealthAsync() => Task.FromResult(PluginHealth.Unknown());
+
+    /// <summary>
+    /// Long-running work this plugin needs: a cache to keep warm, a remote
+    /// system to poll, a folder to sweep. Defaults to none.
+    ///
+    /// Declared here rather than started in <see cref="InitializeAsync"/>, and
+    /// the difference matters. A plugin that spawned its own loop would own the
+    /// three things that go wrong with background work on an appliance —
+    /// starting twice, outliving the app, taking the app down when it throws —
+    /// and would get them wrong differently in every plugin. Handing the
+    /// services over lets one runner
+    /// (<see cref="BackgroundServiceHost"/>) get them right once.
+    ///
+    /// Called only for a plugin that is actually ACTIVE, so a disabled plugin
+    /// has no loop running against a dependency it was switched off to avoid.
+    /// </summary>
+    IReadOnlyList<IBackgroundService> GetBackgroundServices() => [];
 
     /// <summary>
     /// Register this plugin's backend endpoints, one handler per verb and
@@ -157,11 +196,30 @@ public interface IAppModule
     /// serving the startup overlay. The host dispatches to whichever
     /// module's HandleApiRequestAsync matches at request time instead.
     /// </summary>
-    Task<object?> HandleApiRequestAsync(PluginApiRequest request)
-    {
-        var builder = new PluginApiBuilder();
-        builder.MapAttributed(this);
-        MapApi(builder);
-        return builder.DispatchAsync(request);
-    }
+    Task<object?> HandleApiRequestAsync(PluginApiRequest request) =>
+        PluginApiBuilder.DispatchAsync(this, request);
+
+    /// <summary>
+    /// Whether <see cref="MapApi"/> must be re-run for every request instead
+    /// of once per module instance. Defaults to false, which is what almost
+    /// every plugin wants.
+    ///
+    /// The routing table a plugin declares is a property of the plugin, not
+    /// of the request: a handler receives its
+    /// <see cref="PluginApiRequest"/> — verb, sub-path, query, body — as an
+    /// argument at dispatch time, so mapping once and dispatching many times
+    /// gives an identical result to remapping every time, for every handler
+    /// shape this contract documents. Building it once is therefore the
+    /// default; see <see cref="PluginApiBuilder"/>'s DispatchAsync for what
+    /// that saves (the whole per-request build, previously ~1.5 KB and the
+    /// bulk of a request's allocations).
+    ///
+    /// Return true only if this module's MapApi captures something that
+    /// changes between requests — a value read out of a field at map time
+    /// rather than at call time, for instance. Doing so restores the
+    /// original per-request rebuild for this module alone, at that cost.
+    /// If you are unsure: read your own MapApi, and if every lambda in it
+    /// uses only its parameter and `this`, the answer is false.
+    /// </summary>
+    bool RemapApiPerRequest => false;
 }

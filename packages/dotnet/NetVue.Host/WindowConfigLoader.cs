@@ -19,12 +19,11 @@ internal static class WindowConfigLoader
 
     public static WindowSpec Load()
     {
-        var spec = new WindowSpec();
         var path = Path.Combine(AppContext.BaseDirectory, FileName);
 
         if (!File.Exists(path))
         {
-            return spec;
+            return new WindowSpec();
         }
 
         try
@@ -32,13 +31,30 @@ internal static class WindowConfigLoader
             var configuration = new ConfigurationBuilder()
                 .AddJsonFile(path, optional: true)
                 .Build();
-            configuration.Bind(spec);
+            return Bind(configuration);
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"Failed to read '{FileName}': {ex.Message}. Using default window settings.");
+            return new WindowSpec();
         }
+    }
 
+    // Extracted so NetVue.Host.Tests and NetVue.Benchmarks can bind an
+    // in-memory IConfiguration directly, without a real Window.json on disk.
+    // Also the one call site that matters for the Configuration Binding
+    // Source Generator (see NetVue.Host.csproj's EnableConfigurationBindingGenerator
+    // and NetVue.Benchmarks/README.md's WindowConfigLoaderBenchmarks section):
+    // the compiler intercepts THIS `configuration.Bind(spec)` call with
+    // generated, reflection-free code for WindowSpec specifically, because
+    // this is where it's written in NetVue.Host's own compilation — an
+    // identical-looking call written in a different project (e.g. a
+    // benchmark measuring the "before" reflection path on purpose) is a
+    // different call site and is not affected by it.
+    internal static WindowSpec Bind(IConfiguration configuration)
+    {
+        var spec = new WindowSpec();
+        configuration.Bind(spec);
         return spec;
     }
 }

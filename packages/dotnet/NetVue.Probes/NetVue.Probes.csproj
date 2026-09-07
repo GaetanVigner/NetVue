@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<IsPackable>false</IsPackable>
+		<OutputType>Exe</OutputType>
+		<RootNamespace>NetVue.Probes</RootNamespace>
+		<InvariantGlobalization>true</InvariantGlobalization>
+		<!-- Server GC for the load probe: it drives concurrency up to 128, and
+		     workstation GC would make the tail this probe exists to measure a
+		     property of the collector rather than of the transport. -->
+		<ServerGarbageCollection>true</ServerGarbageCollection>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- Both probes stand up a real Kestrel host. -->
+		<FrameworkReference Include="Microsoft.AspNetCore.App" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- Project reference, not the package: the load probe measures this
+		     repository's own dispatch, including IAppModule.RemapApiPerRequest,
+		     which is the before/after it exists to compare. -->
+		<ProjectReference Include="..\NetVue.Core\NetVue.Core.csproj" />
+	</ItemGroup>
+
+</Project>

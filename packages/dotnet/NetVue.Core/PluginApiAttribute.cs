@@ -23,9 +23,11 @@ public sealed class PluginApiAttribute(string subPath) : Attribute
     public string SubPath { get; } = subPath;
 
     /// <summary>
-    /// HTTP verb this endpoint answers, "GET" (the default) or "POST". A POST
-    /// handler almost always wants the <see cref="PluginApiRequest"/>
-    /// parameter shape so it can call <c>ReadJson&lt;T&gt;()</c>.
+    /// HTTP verb this endpoint answers: "GET" (the default), "HEAD", "POST",
+    /// "PUT", "PATCH" or "DELETE" — whatever NetVue.Host registers a plugin
+    /// route for. A body-carrying verb (anything but GET/HEAD) almost always
+    /// wants the <see cref="PluginApiRequest"/> parameter shape so it can
+    /// call <c>ReadJson&lt;T&gt;()</c>.
     /// </summary>
     public string Method { get; init; } = "GET";
 }

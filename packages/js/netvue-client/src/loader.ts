@@ -42,22 +42,52 @@ export async function loadPlugins(router: Router, extraGlobals?: Record<string, 
 
   const host = createPluginHost(router, extraGlobals)
 
+  // Fetch every bundle at once, then register them in manifest order.
+  //
+  // The two halves are separated on purpose. Fetching used to be sequential —
+  // `for (...) { await import(...) }` — so N plugins meant N HTTP round trips
+  // one after another, each waiting on the last, when nothing about them is
+  // ordered. Registration, on the other hand, MUST stay ordered and sequential:
+  // menu and card priorities resolve last-writer-wins at equal priority, and
+  // routes are added in the order plugins ask for them, so racing the default
+  // exports would make the shell's layout depend on network timing.
+  //
+  // Stylesheets are still requested before the modules they belong to, for the
+  // same reason as before: Vite's library-mode build extracts a plugin's Vue SFC
+  // <style> blocks into a separate style.css that importing the JS does not pull
+  // in.
   for (const plugin of manifest.plugins) {
-    try {
-      // Vite's library-mode build extracts a plugin's Vue SFC <style>
-      // blocks (and any imported CSS) into a separate style.css — importing
-      // the JS module below does NOT load it automatically, so it's loaded
-      // explicitly first to avoid a flash of unstyled content.
-      if (plugin.styleSheet) {
-        loadStyleSheet(plugin.styleSheet)
-      }
-
-      const mod: PluginModule = await import(/* @vite-ignore */ plugin.entryScript)
-      mod.default?.(host, plugin.routes)
-    } catch (error) {
-      console.error(`Failed to load plugin "${plugin.name}" from ${plugin.entryScript}`, error)
+    if (plugin.styleSheet) {
+      loadStyleSheet(plugin.styleSheet)
     }
   }
+
+  // allSettled, not all: one plugin failing to load must not take the others
+  // with it — the same containment the sequential loop had with its try/catch.
+  const loaded = await Promise.allSettled(
+    manifest.plugins.map(
+      (plugin) => import(/* @vite-ignore */ plugin.entryScript) as Promise<PluginModule>,
+    ),
+  )
+
+  loaded.forEach((result, index) => {
+    const plugin = manifest.plugins[index]
+    if (result.status === 'rejected') {
+      console.error(
+        `Failed to load plugin "${plugin.name}" from ${plugin.entryScript}`,
+        result.reason,
+      )
+      return
+    }
+
+    try {
+      result.value.default?.(host, plugin.routes)
+    } catch (error) {
+      // A plugin whose entry script throws while registering is contained the
+      // same way as one that failed to download.
+      console.error(`Plugin "${plugin.name}" failed while registering`, error)
+    }
+  })
 }
 
 function loadStyleSheet(href: string): void {

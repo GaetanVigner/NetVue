@@ -18,7 +18,7 @@
 		     this plugin ends up on disk — see packages/dotnet/README.md for the
 		     local-feed setup that makes this work with nothing project-local to
 		     keep in sync. -->
-		<PackageReference Include="NetVue.Core" Version="0.4.2" Private="false" ExcludeAssets="runtime" />
+		<PackageReference Include="NetVue.Core" Version="0.6.0" Private="false" ExcludeAssets="runtime" />
 	</ItemGroup>
 
 	<ItemGroup>

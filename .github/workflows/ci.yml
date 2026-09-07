@@ -13,6 +13,9 @@ jobs:
   nuget-packages:
     name: NuGet packages (NetVue.Core / NetVue.Host)
     runs-on: windows-latest
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v4
 
@@ -29,11 +32,62 @@ jobs:
       - name: Build + pack NetVue.Core
         run: dotnet build packages/dotnet/NetVue.Core -c Release
 
-      - name: Register local feed
-        run: dotnet nuget add source "${{ github.workspace }}\artifacts\nuget" --name NetVueLocal
+      # No "dotnet nuget add source" for the local feed any more: NuGet.config at
+      # the repository root declares it, with a RELATIVE path. The old step wrote
+      # an absolute workspace path into the user-level config, which the repo
+      # config's <clear /> would now discard anyway, and which never worked on a
+      # machine other than the one that wrote it.
+      - name: Authenticate the PhotinoEnhanced package source
+        # NetVue.Host depends on PhotinoEnhanced, the Photino fork carrying the
+        # Windows heap-corruption fix, published to a PRIVATE registry owned by a
+        # DIFFERENT repository.
+        #
+        # That last part is the catch. A workflow's GITHUB_TOKEN is scoped to its
+        # own repository, so it reads this repository's packages and gets 403 on
+        # PhotinoEnhanced's -- even though the same account owns both. Two ways to
+        # fix it, and this step supports either:
+        #
+        #   1. On the PhotinoEnhanced package page, under "Manage Actions access",
+        #      add this repository with read access. Nothing to configure here.
+        #   2. Or add a PHOTINO_ENHANCED_TOKEN secret holding a PAT with
+        #      read:packages, which the line below prefers when present.
+        #
+        # Option 1 is the better one: no token to rotate, and access is granted
+        # per repository rather than per person.
+        run: >
+          dotnet nuget update source photino-enhanced
+          --username "${{ github.actor }}"
+          --password "${{ secrets.PHOTINO_ENHANCED_TOKEN || secrets.GITHUB_TOKEN }}"
+          --store-password-in-clear-text
+
+      - name: Check the PhotinoEnhanced feed is actually readable
+        # Without this, the failure surfaces as a wall of "403 (Forbidden)" lines
+        # from restore with nothing saying which source or why. Fails early and
+        # explains the fix instead.
+        shell: pwsh
+        run: |
+          $ok = $false
+          try {
+            dotnet package search PhotinoEnhanced --source photino-enhanced --exact-match | Out-String | Write-Host
+            $ok = $LASTEXITCODE -eq 0
+          } catch { $ok = $false }
+
+          if (-not $ok) {
+            Write-Host "::error::Cannot read the photino-enhanced package source. A workflow token is scoped to its own repository, so it cannot read another repository's private packages. Fix by granting this repository read access under 'Manage Actions access' on the PhotinoEnhanced package, or by adding a PHOTINO_ENHANCED_TOKEN secret with a read:packages PAT."
+            exit 1
+          }
 
       - name: Build + pack NetVue.Host
         run: dotnet build packages/dotnet/NetVue.Host -c Release
+
+      - name: Test
+        # These did not run in CI before, which is how a host change could reach a
+        # published package with nothing having checked it. NetVue.Host.Tests now
+        # covers the static file server that replaced Photino.NET.Server, whose
+        # failure mode is a blank window and no exception anywhere.
+        run: |
+          dotnet test packages/dotnet/NetVue.Core.Tests -c Release
+          dotnet test packages/dotnet/NetVue.Host.Tests -c Release
 
       - uses: actions/upload-artifact@v4
         with:
