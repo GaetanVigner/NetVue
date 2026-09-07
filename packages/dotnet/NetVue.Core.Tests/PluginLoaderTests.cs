@@ -143,6 +143,62 @@ public class PluginLoaderTests
     }
 
     /// <summary>
+    /// The whole point of splitting LoadAllAsync into Discover +
+    /// InitializeAsync: a caller (NetVueHost's two-phase startup) needs to
+    /// call the first alone, do something else entirely (show a pre-launch
+    /// screen, wait for an operator), and only later call the second — with
+    /// NO plugin's InitializeAsync having run in between. TestPluginModule's
+    /// own Name flips from NotInitializedName to InitializedName only once
+    /// InitializeAsync has actually run, which is what makes that observable
+    /// from outside its AssemblyLoadContext.
+    /// </summary>
+    [Fact]
+    public async Task Discover_InstantiatesWithoutCallingInitializeAsync()
+    {
+        var root = CreateTempDir();
+        try
+        {
+            var pluginDir = Path.Combine(root, "FakePlugin");
+            CopyFakePluginAssembly(pluginDir);
+
+            var discovered = PluginLoader.Discover(root);
+
+            var plugin = Assert.Single(discovered);
+            Assert.Equal(TestPluginModule.NotInitializedName, plugin.Module.Name);
+        }
+        finally
+        {
+            TryDeleteDirectory(root);
+        }
+    }
+
+    /// <summary>
+    /// The other half: InitializeAsync, called later against Discover's own
+    /// result, still completes initialisation exactly as LoadAllAsync's
+    /// single combined pass always has.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_GivenAPriorDiscoverResult_StillInitialisesEachPlugin()
+    {
+        var root = CreateTempDir();
+        try
+        {
+            var pluginDir = Path.Combine(root, "FakePlugin");
+            CopyFakePluginAssembly(pluginDir);
+
+            var discovered = PluginLoader.Discover(root);
+            var loaded = await PluginLoader.InitializeAsync(discovered);
+
+            var plugin = Assert.Single(loaded);
+            Assert.Equal(TestPluginModule.InitializedName, plugin.Module.Name);
+        }
+        finally
+        {
+            TryDeleteDirectory(root);
+        }
+    }
+
+    /// <summary>
     /// The bug this pins: InitializeAsync used to run for every discovered
     /// plugin regardless of activation, with the activation check applied
     /// only afterwards to decide whether to expose the plugin's routes and
