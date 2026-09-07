@@ -169,13 +169,56 @@ jobs:
   release:
     name: Publish to GitHub Packages + GitHub Release
     needs: [nuget-packages, npm-packages, template-pack]
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Two ways in: an actual tag push (a manually-cut or re-run release,
+    # kept as an escape hatch) OR an ordinary push landing on main — which,
+    # in practice, only happens via a merged PR. The latter is what makes
+    # this automatic: no more a human deciding a version number and running
+    # `git tag` by hand, which is exactly the "tagger manuellement est
+    # aléatoire" complaint this replaces.
+    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event_name == 'push')
     runs-on: ubuntu-latest
     permissions:
       contents: write
       packages: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full tag history — needed to compute the next version
+
+      - name: Determine the release tag
+        id: version
+        shell: bash
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+            echo "should_tag=false" >> "$GITHUB_OUTPUT"
+          else
+            # This repo's entire tag history so far is one minor bump per
+            # merge into main (v0.5.2 -> v0.6.0, etc.) — that convention is
+            # what's automated here: latest vX.Y.Z -> vX.(Y+1).0. If a patch
+            # or major release is ever actually needed, push that tag by
+            # hand first; the branch above then just reports it as-is
+            # instead of computing a conflicting one.
+            latest=$(git tag -l 'v*' | sort -V | tail -1)
+            if [[ -z "$latest" ]]; then
+              next="v0.1.0"
+            else
+              IFS='.' read -r major minor _patch <<< "${latest#v}"
+              next="v${major}.$((minor + 1)).0"
+            fi
+            if git rev-parse "$next" >/dev/null 2>&1; then
+              echo "::error::$next already exists — refusing to move an existing tag. Push the intended tag by hand first if this collision is expected."
+              exit 1
+            fi
+            echo "tag=$next" >> "$GITHUB_OUTPUT"
+            echo "should_tag=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create and push the tag
+        if: steps.version.outputs.should_tag == 'true'
+        run: |
+          git tag ${{ steps.version.outputs.tag }}
+          git push origin ${{ steps.version.outputs.tag }}
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -221,6 +264,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.version.outputs.tag }}
           generate_release_notes: true
           files: |
             release-assets/nuget-packages/*.nupkg
