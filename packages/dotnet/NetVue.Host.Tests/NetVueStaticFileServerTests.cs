@@ -19,12 +19,42 @@ public class NetVueStaticFileServerTests : IDisposable
 {
     private readonly List<WebApplication> _started = [];
 
-    public void Dispose()
+    public void Dispose() => StopAll();
+
+    private void StopAll()
     {
         foreach (var app in _started)
         {
             app.StopAsync().GetAwaiter().GetResult();
             ((IAsyncDisposable)app).DisposeAsync().GetAwaiter().GetResult();
+        }
+        _started.Clear();
+    }
+
+    /// <summary>
+    /// Kestrel releases the handle on a served file AFTER it has finished writing
+    /// the response — which can be after the client has already read it. On a slow
+    /// CI agent a bare File.Delete right after the GET races that and throws
+    /// IOException. Stop the server first, then retry briefly; a marker left behind
+    /// in bin/ is harmless, a flaky test is not.
+    /// </summary>
+    private static async Task DeleteWithRetryAsync(string path)
+    {
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            try
+            {
+                File.Delete(path);
+                return;
+            }
+            catch (IOException) when (attempt < 19)
+            {
+                await Task.Delay(50);
+            }
+            catch (IOException)
+            {
+                // Last attempt: give up quietly, the file lives in the test's own bin/.
+            }
         }
     }
 
@@ -88,7 +118,8 @@ public class NetVueStaticFileServerTests : IDisposable
         }
         finally
         {
-            File.Delete(marker);
+            StopAll();
+            await DeleteWithRetryAsync(marker);
         }
     }
 
