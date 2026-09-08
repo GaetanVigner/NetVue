@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RouterLink, RouterView, useRouter } from 'vue-router'
-import { getMenu, openModal, ModalHost, type MenuAction } from '@GaetanVigner/client'
+import { getMenu, openModal, ModalHost, type MenuAction } from '@gaetanvigner/client'
 
 // getMenu() is a snapshot, not reactive — fine here since every plugin
 // finishes registering (see createNetVueClient's bootstrap sequence) before
@@ -36,7 +36,7 @@ function activate(action: MenuAction): void {
     </nav>
 
     <div class="flex">
-      <!-- Demo-local sidebar rendering @GaetanVigner/client's getMenu() — the menu
+      <!-- Demo-local sidebar rendering @gaetanvigner/client's getMenu() — the menu
            mechanism itself (registerMenuEntry/getMenu, the category
            dictionary, priority-based replace) is part of the base
            framework; this layout/styling is not. -->

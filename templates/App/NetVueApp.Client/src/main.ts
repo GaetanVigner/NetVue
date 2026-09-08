@@ -1,5 +1,5 @@
 import { createPinia } from 'pinia'
-import { createNetVueClient } from '@GaetanVigner/client'
+import { createNetVueClient } from '@gaetanvigner/client'
 
 import App from './App.vue'
 import router from './router'
@@ -9,7 +9,7 @@ import router from './router'
 // for it, lets every plugin register its routes/UI extensions, then swaps
 // in the real app via `mount` below — app.use(...) calls belong here, not
 // hand-rolled around createApp, so the plugin registration ordering stays
-// correct. See @GaetanVigner/client's README for a custom `loadingComponent`.
+// correct. See @gaetanvigner/client's README for a custom `loadingComponent`.
 createNetVueClient({
   router,
   rootComponent: App,

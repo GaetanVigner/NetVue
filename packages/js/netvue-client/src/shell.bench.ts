@@ -1,6 +1,6 @@
 import { bench, describe } from 'vitest'
 import type { Component } from 'vue'
-import type { CardEntry, MenuEntry, EventHandler } from '@GaetanVigner/plugin-sdk'
+import type { CardEntry, MenuEntry, EventHandler } from '@gaetanvigner/plugin-sdk'
 import { registerExtension as realRegisterExtension, getExtensions as realGetExtensions } from './registry.js'
 import { registerCard as realRegisterCard, getCards as realGetCards } from './cards.js'
 import { registerMenuEntry as realRegisterMenuEntry, getMenu as realGetMenu } from './menu.js'

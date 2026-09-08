@@ -97,7 +97,7 @@ startup.
   back to `/`, disposing the world's renderer/geometries in
   `onBeforeUnmount`.
 - **client/vite.config.ts** uses `netVuePlugin()` from
-  `@GaetanVigner/plugin-sdk/vite-plugin`, which builds this project in library
+  `@gaetanvigner/plugin-sdk/vite-plugin`, which builds this project in library
   mode and marks `vue`/`vue-router` (and `primevue/card`, demo-local)
   external — kept out of this plugin's own bundle so it runs on the host's
   exact same instance instead of a second copy. `three` is deliberately
@@ -118,7 +118,7 @@ machine-registered local NuGet source (see `packages/dotnet/README.md` in
 the NetVueTemplate repo for the one-time setup) — nothing project-local to
 keep in sync, and it works regardless of the host app's actual name or
 exactly where this plugin sits on disk. The client side works the same way,
-resolving `@GaetanVigner/plugin-sdk` through the local npm registry (see
+resolving `@gaetanvigner/plugin-sdk` through the local npm registry (see
 `packages/js/README.md`).
 
 The one thing that does matter: this project must physically live directly

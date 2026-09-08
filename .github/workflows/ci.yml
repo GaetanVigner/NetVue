@@ -96,7 +96,7 @@ jobs:
           if-no-files-found: error
 
   npm-packages:
-    name: npm packages (@GaetanVigner/client / @GaetanVigner/plugin-sdk)
+    name: npm packages (@gaetanvigner/client / @gaetanvigner/plugin-sdk)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -105,28 +105,28 @@ jobs:
         with:
           node-version: "lts/*"
 
-      # Root-level npm workspace — @GaetanVigner/client resolves @GaetanVigner/plugin-sdk via a
+      # Root-level npm workspace — @gaetanvigner/client resolves @gaetanvigner/plugin-sdk via a
       # workspace symlink, not a registry, so this needs no local Verdaccio instance.
       # See packages/js/README.md.
       - run: npm install
 
       - name: Build plugin-sdk
-        run: npm run build --workspace=@GaetanVigner/plugin-sdk
+        run: npm run build --workspace=@gaetanvigner/plugin-sdk
 
       - name: Test plugin-sdk
-        run: npm test --workspace=@GaetanVigner/plugin-sdk
+        run: npm test --workspace=@gaetanvigner/plugin-sdk
 
       - name: Build client (depends on plugin-sdk's dist/)
-        run: npm run build --workspace=@GaetanVigner/client
+        run: npm run build --workspace=@gaetanvigner/client
 
       - name: Test client
-        run: npm test --workspace=@GaetanVigner/client
+        run: npm test --workspace=@gaetanvigner/client
 
       - name: Pack tarballs
         run: |
           mkdir -p artifacts-npm
-          npm pack --workspace=@GaetanVigner/plugin-sdk --pack-destination artifacts-npm
-          npm pack --workspace=@GaetanVigner/client --pack-destination artifacts-npm
+          npm pack --workspace=@gaetanvigner/plugin-sdk --pack-destination artifacts-npm
+          npm pack --workspace=@gaetanvigner/client --pack-destination artifacts-npm
 
       - uses: actions/upload-artifact@v4
         with:
@@ -246,7 +246,7 @@ jobs:
       - name: Publish npm packages
         run: |
           echo "//npm.pkg.github.com/:_authToken=${{ secrets.GITHUB_TOKEN }}" > ~/.npmrc
-          echo "@GaetanVigner:registry=https://npm.pkg.github.com" >> ~/.npmrc
+          echo "@gaetanvigner:registry=https://npm.pkg.github.com" >> ~/.npmrc
           # Mirrors --skip-duplicate on the NuGet step above: re-running a
           # release must be idempotent. This job publishes NuGet first, so a
           # failure here leaves a tag half-released — the packages pushed, the

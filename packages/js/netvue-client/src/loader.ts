@@ -1,5 +1,5 @@
 import type { Router } from 'vue-router'
-import type { PluginHost } from '@GaetanVigner/plugin-sdk'
+import type { PluginHost } from '@gaetanvigner/plugin-sdk'
 import { createPluginHost } from './host.js'
 
 interface ModuleRoute {

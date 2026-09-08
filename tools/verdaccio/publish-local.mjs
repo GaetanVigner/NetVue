@@ -1,4 +1,4 @@
-// Builds and publishes @GaetanVigner/plugin-sdk then @GaetanVigner/client (dependency order)
+// Builds and publishes @gaetanvigner/plugin-sdk then @gaetanvigner/client (dependency order)
 // to the local Verdaccio registry started by `npm run registry`. Safe to re-run:
 // republishing the same version first unpublishes it from the local registry only
 // (each package's publishConfig pins that, so this never touches the real npm registry).
@@ -12,8 +12,8 @@ const registry = "http://127.0.0.1:4873";
 const npmCmd = "npm";
 
 const packages = [
-  { dir: "packages/js/netvue-plugin-sdk", name: "@GaetanVigner/plugin-sdk" },
-  { dir: "packages/js/netvue-client", name: "@GaetanVigner/client" },
+  { dir: "packages/js/netvue-plugin-sdk", name: "@gaetanvigner/plugin-sdk" },
+  { dir: "packages/js/netvue-client", name: "@gaetanvigner/client" },
 ];
 
 function run(args, cwd) {

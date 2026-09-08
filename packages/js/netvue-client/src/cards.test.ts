@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { Component } from 'vue'
-import type { CardEntry } from '@GaetanVigner/plugin-sdk'
+import type { CardEntry } from '@gaetanvigner/plugin-sdk'
 
 async function freshCards() {
   vi.resetModules()

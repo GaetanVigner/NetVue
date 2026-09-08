@@ -2,7 +2,7 @@ import { fileURLToPath, URL } from 'node:url'
 
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { netVue } from '@GaetanVigner/client/vite-plugin'
+import { netVue } from '@gaetanvigner/client/vite-plugin'
 
 export default defineConfig({
   plugins: [vue(), netVue()],

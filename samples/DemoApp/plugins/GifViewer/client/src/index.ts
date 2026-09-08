@@ -1,8 +1,8 @@
 import './main.css'
 import GifCard from './GifCard.vue'
-import type { PluginHost } from '@GaetanVigner/plugin-sdk'
+import type { PluginHost } from '@gaetanvigner/plugin-sdk'
 
-// Loaded by the host app via `import(entryScript)` — see @GaetanVigner/client's
+// Loaded by the host app via `import(entryScript)` — see @gaetanvigner/client's
 // loader.ts. `host` gives this plugin controlled access to the host's
 // router and UI registries.
 //

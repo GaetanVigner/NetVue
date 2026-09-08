@@ -13,7 +13,7 @@ and UI show up — no changes to this solution required.
   `wwwroot/plugins/<name>/`, and writes `wwwroot/manifest.json` describing
   what was found.
 - **NetVueApp.Client** — the Vue shell. `main.ts` is a short call to
-  `createNetVueClient(...)` (from the `@GaetanVigner/client` npm package), which
+  `createNetVueClient(...)` (from the `@gaetanvigner/client` npm package), which
   shows a startup overlay (polling `/startup-status`) until the App reports
   it's done, then fetches `manifest.json` and dynamically `import()`s each
   plugin's entry script, handing it a small `PluginHost` (`addRoute`,
@@ -22,7 +22,7 @@ and UI show up — no changes to this solution required.
 
 The plugin contracts (`IAppModule`, `ModuleRoute`, ...) and everything else
 described above live in the `NetVue.Core`/`NetVue.Host` NuGet packages and
-`@GaetanVigner/client`/`@GaetanVigner/plugin-sdk` npm packages — this project just
+`@gaetanvigner/client`/`@gaetanvigner/plugin-sdk` npm packages — this project just
 references them. See `packages/dotnet/README.md` and `packages/js/README.md`
 in the NetVueTemplate repo for the one-time local NuGet feed / npm registry
 setup that makes those resolve.
@@ -134,7 +134,7 @@ them in advance:
 
 ```vue
 <script setup lang="ts">
-import { ExtensionPoint } from '@GaetanVigner/client'
+import { ExtensionPoint } from '@gaetanvigner/client'
 </script>
 
 <template>
@@ -145,7 +145,7 @@ import { ExtensionPoint } from '@GaetanVigner/client'
 Any plugin can call `host.registerExtension('home-bottom', MyWidget)` to
 render there. Plugins can also override a whole shell component via
 `host.overrideComponent('HeaderBar', MyHeader)`, resolved through
-`resolveComponent()` (also exported by `@GaetanVigner/client`) — and
+`resolveComponent()` (also exported by `@gaetanvigner/client`) — and
 `host.getExtensions(name)` gives read access to the same registry
 `registerExtension` writes to, for a plugin that overrides a whole page but
 still wants to render what other plugins put into an extension point that
@@ -155,7 +155,7 @@ lived inside it.
 
 Plugin discovery runs on a background thread while the window is already
 open, showing a default loading screen (a message + progress bar) built into
-`@GaetanVigner/client` — pass a `loadingComponent` to `createNetVueClient` in
+`@gaetanvigner/client` — pass a `loadingComponent` to `createNetVueClient` in
 `main.ts` to replace it with your own. It polls the App's `/startup-status`
 endpoint, backed by `StartupProgress` in `NetVue.Core`.
 
@@ -246,7 +246,7 @@ no URL bar in the Photino window for a user to notice the `#` anyway.
 
 ## Sharing vue/vue-router with plugins
 
-A plugin's `client/vite.config.ts` (via `@GaetanVigner/plugin-sdk`'s
+A plugin's `client/vite.config.ts` (via `@gaetanvigner/plugin-sdk`'s
 `netVuePlugin()`) marks `vue` and `vue-router` `external` so it runs on the
 shell's exact same instance instead of a second copy (needed for
 reactivity/`provide`/`inject` to work across the shell/plugin boundary).
@@ -255,7 +255,7 @@ which a browser's native module loader can't resolve on its own — Rollup's
 `output.globals` (the usual UMD/IIFE trick for this) is a no-op for the ES
 module format `formats: ['es']` produces, so it doesn't help here.
 
-What actually resolves it: `@GaetanVigner/client`'s `netVue()` Vite plugin (added
+What actually resolves it: `@gaetanvigner/client`'s `netVue()` Vite plugin (added
 in `vite.config.ts`) injects an import map into `index.html` mapping
 `"vue"`/`"vue-router"` to `/shims/vue.js`/`/shims/vue-router.js`, and emits
 those two files as part of the build — each just re-exporting every named
@@ -272,7 +272,7 @@ plugin's Vue SFC `<style>` blocks — and anything else it imports as CSS —
 into a separate `style.css` next to `index.js`. Importing the JS module does
 **not** load that CSS automatically the way a normal app build's HTML
 `<link>` tag would. `NetVue.Host` checks for `client/dist/style.css` and
-includes it in the manifest when present; `@GaetanVigner/client`'s loader injects
+includes it in the manifest when present; `@gaetanvigner/client`'s loader injects
 a `<link>` for it before importing the plugin's JS. Nothing to do on your end
 unless you're touching the loader itself — this is just why a plugin's
 styles show up without an explicit CSS import anywhere in the shell.

@@ -1,5 +1,5 @@
 import { createPinia } from 'pinia'
-import { createNetVueClient } from '@GaetanVigner/client'
+import { createNetVueClient } from '@gaetanvigner/client'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import Button from 'primevue/button'

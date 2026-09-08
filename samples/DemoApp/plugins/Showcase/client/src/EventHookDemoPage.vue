@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
-import type { PluginHost } from '@GaetanVigner/plugin-sdk'
+import type { PluginHost } from '@gaetanvigner/plugin-sdk'
 
 // Passed in by index.ts's wrapper — see ModalDemoPage.vue's comment.
 const props = defineProps<{ host: PluginHost }>()

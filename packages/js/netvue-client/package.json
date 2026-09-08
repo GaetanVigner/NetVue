@@ -1,9 +1,8 @@
 {
-  "name": "@GaetanVigner/client",
-  "version": "0.3.0",
+  "name": "@gaetanvigner/client",
+  "version": "0.3.1",
   "private": false,
   "publishConfig": {
-    "registry": "http://127.0.0.1:4873",
     "access": "public"
   },
   "type": "module",
@@ -29,7 +28,7 @@
     "bench": "vitest bench --run"
   },
   "dependencies": {
-    "@GaetanVigner/plugin-sdk": "^0.3.0"
+    "@gaetanvigner/plugin-sdk": "^0.3.0"
   },
   "peerDependencies": {
     "vue": "^3.4.21",

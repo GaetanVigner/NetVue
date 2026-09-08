@@ -3,7 +3,7 @@ import type { RouteRecordRaw } from 'vue-router'
 
 /**
  * What a menu entry does when activated. `modal` opens via the same
- * ModalHost every host.openModal(...) call uses — see @GaetanVigner/client's
+ * ModalHost every host.openModal(...) call uses — see @gaetanvigner/client's
  * modal.ts. Reach for a real second native window instead of `modal` only
  * when the "screen" genuinely needs its own OS window (a second monitor, its
  * own taskbar entry) — that's a NetVue.Host-level concern, not this one.
@@ -58,7 +58,7 @@ export type EventHandler<TArgs = unknown, TResult = unknown> = (args: TArgs, nex
 /**
  * Given to a plugin's default export by the host shell's loader — the
  * plugin's side of the contract for wiring itself into the host app's
- * router and UI. The shell's own implementation lives in @GaetanVigner/client's
+ * router and UI. The shell's own implementation lives in @gaetanvigner/client's
  * createPluginHost, built against this same type.
  */
 export interface PluginHost {

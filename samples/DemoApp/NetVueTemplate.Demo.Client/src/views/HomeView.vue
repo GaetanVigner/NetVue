@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CardList } from '@GaetanVigner/client'
+import { CardList } from '@gaetanvigner/client'
 </script>
 
 <template>

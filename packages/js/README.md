@@ -1,12 +1,12 @@
 # NetVue JS packages
 
-- **@GaetanVigner/plugin-sdk** — the `PluginHost` type a plugin's client bundle is
+- **@gaetanvigner/plugin-sdk** — the `PluginHost` type a plugin's client bundle is
   handed (and the `MenuEntry`/`CardEntry`/`EventHandler`/`MenuAction` shapes
   its methods take), plus `vite-plugin.ts`'s `netVuePlugin()` wrapping a
   plugin's `vite.config.ts` boilerplate (library mode, `vue`/`vue-router`
   external, `dist/index.js` output). Referenced by a plugin's `client/`
   project.
-- **@GaetanVigner/client** — the host app's shell: `registerExtension`/
+- **@gaetanvigner/client** — the host app's shell: `registerExtension`/
   `overrideComponent`/`getExtensions` (`registry.ts`), `createPluginHost`
   (`host.ts`), `loadPlugins` (`loader.ts`), the startup-overlay polling +
   default loading screen (`startup/`), `ExtensionPoint`, and the top-level
@@ -73,12 +73,12 @@ vue/vue-router are always shared between the host and its plugins. An app
 that wants to share something else too (a UI library whose components use
 `inject()` to read context, say) has three matching options, all optional:
 
-- `extraGlobals` on `createNetVueClient`/`createPluginHost` (`@GaetanVigner/client`)
+- `extraGlobals` on `createNetVueClient`/`createPluginHost` (`@gaetanvigner/client`)
   — extra values to expose on `window` for plugins to read.
-- `extraImports` on `netVue()` (`@GaetanVigner/client/vite-plugin`) — extra entries
+- `extraImports` on `netVue()` (`@gaetanvigner/client/vite-plugin`) — extra entries
   merged into the same import map, pointing at shim files under the app's
   own `public/` (Vite serves those natively, nothing plugin-specific needed).
-- `extraExternal` on `netVuePlugin()` (`@GaetanVigner/plugin-sdk/vite-plugin`) —
+- `extraExternal` on `netVuePlugin()` (`@gaetanvigner/plugin-sdk/vite-plugin`) —
   extra module specifiers a plugin's own build should leave external rather
   than bundle, matching the `extraImports` keys above.
 
@@ -89,21 +89,21 @@ either plugin's `client/vite.config.ts`, for a concrete example.
 ## Local development (current setup)
 
 These two packages are themselves an npm workspace (`workspaces` in the
-repo root `package.json`) — `@GaetanVigner/client`'s dependency on
-`@GaetanVigner/plugin-sdk` resolves via a symlink, not a registry, as long as
+repo root `package.json`) — `@gaetanvigner/client`'s dependency on
+`@gaetanvigner/plugin-sdk` resolves via a symlink, not a registry, as long as
 `npm install` runs from the repo root. Build order still matters:
-`plugin-sdk` first (`npm run build --workspace=@GaetanVigner/plugin-sdk`), since
+`plugin-sdk` first (`npm run build --workspace=@gaetanvigner/plugin-sdk`), since
 `client`'s build resolves its types/`dist/` output, not its source.
 
 No real registry yet for anything *outside* this repo, so those are served
 from a local Verdaccio registry
 (`tools/verdaccio/`, see the repo root [README](../../README.md)) instead of
-`npmjs.org`. Once the `@GaetanVigner` scope is registered in this machine's global
-npm config (a one-time `npm config set @GaetanVigner:registry http://127.0.0.1:4873
+`npmjs.org`. Once the `@gaetanvigner` scope is registered in this machine's global
+npm config (a one-time `npm config set @gaetanvigner:registry http://127.0.0.1:4873
 --location=global`) and the registry is running (`npm run registry` from the
 repo root), **any** `npm install` — in this repo, a scaffolded sample, or a
-project scaffolded entirely outside this repo — resolves `@GaetanVigner/client`
-and `@GaetanVigner/plugin-sdk` normally, no per-project step needed.
+project scaffolded entirely outside this repo — resolves `@gaetanvigner/client`
+and `@gaetanvigner/plugin-sdk` normally, no per-project step needed.
 
 After editing a package's source, republish it so consumers pick up the
 change:
@@ -117,8 +117,8 @@ whatever project consumes them.
 
 ## Switching to a real registry later
 
-Stop the local registry and remove the `@GaetanVigner:registry` override (`npm
-config delete @GaetanVigner:registry --location=global`), then publish for real —
+Stop the local registry and remove the `@gaetanvigner:registry` override (`npm
+config delete @gaetanvigner:registry --location=global`), then publish for real —
 nothing in a scaffolded `package.json` needs to change, since it always
 declared these as normal `dependencies`; only where they resolved from was
 ever local-only.

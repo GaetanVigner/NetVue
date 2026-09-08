@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
 
-// ModalHost (see @GaetanVigner/client's modal.ts) passes an "onClose" prop to
+// ModalHost (see @gaetanvigner/client's modal.ts) passes an "onClose" prop to
 // whatever it renders, wired to closeModal() — Vue treats an onXxx prop
 // passed via h() as a listener for the matching "xxx" emit, so declaring
 // the emit here (rather than trying to call a literal "onClose" prop) is
