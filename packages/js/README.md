@@ -20,6 +20,26 @@
   Also exports the four modularity primitives beyond `registerExtension`
   (`menu.ts`, `cards.ts`, `events.ts`, `modal.ts`) — see below.
 
+## Server events and the lifecycle
+
+`serverEvents.ts` is the client end of NetVue.Host's `GET /events`
+(Server-Sent Events, fed by the .NET `AppEventBus`):
+
+- **`connectServerEvents()`** opens the channel (idempotent;
+  `createNetVueClient` does it once startup is done). `EventSource` handles
+  reconnection itself, which is what makes a page reload survivable.
+- **`onServerEvent(name, handler)`** → unsubscribe function. One listener
+  per name on the source, however many subscribers; a throwing handler is
+  contained. **`useServerEvents`** is the same inside a Vue effect scope,
+  unsubscribing when the scope is disposed. A plugin bundle gets it as
+  `host.onServerEvent`.
+- **`fetchLifecycle()`**, **`requestReload(reason)`** wrap `GET /lifecycle`
+  and `POST /lifecycle/reload` (a 409 answer carries the app's own refusal
+  reason). **`watchLifecycle()`** reloads the page on `lifecycle.reloading`
+  — `createNetVueClient` installs it, so an app never reloads the page
+  itself after asking for a reload: the host announces, every connected
+  shell reacts.
+
 ## Beyond extension points: menu, cards, event hooks, modals
 
 `registerExtension`/`overrideComponent` (stack into a named slot / replace a

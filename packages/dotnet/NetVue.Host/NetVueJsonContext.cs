@@ -25,4 +25,6 @@ namespace NetVue.Host;
 [JsonSerializable(typeof(PluginHealthReport[]))]
 [JsonSerializable(typeof(StartupStatus))]
 [JsonSerializable(typeof(BackgroundServiceReport[]))]
+[JsonSerializable(typeof(LifecycleReport))]
+[JsonSerializable(typeof(ReloadResult))]
 internal sealed partial class NetVueJsonContext : JsonSerializerContext;

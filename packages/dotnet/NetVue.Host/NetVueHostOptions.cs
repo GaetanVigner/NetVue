@@ -1,11 +1,12 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using NetVue.Core;
 
 namespace NetVue.Host;
 
 /// <summary>App-specific knobs for <see cref="NetVueHost.Run"/> — everything else about
 /// running a NetVue app (plugin discovery, the startup overlay's backing endpoint, the
-/// plugin API catch-all route) is fixed behavior, not configurable per app.</summary>
+/// plugin API catch-all route, the lifecycle) is fixed behavior, not configurable per app.</summary>
 public sealed class NetVueHostOptions
 {
     /// <summary>
@@ -26,20 +27,33 @@ public sealed class NetVueHostOptions
 
     public string DebugServerUrl { get; init; } = "http://localhost:5173";
 
-    /// <summary>Pass the app's own `string[] args` straight through — PhotinoServer parses
-    /// a handful of its own flags out of these.</summary>
+    /// <summary>Pass the app's own `string[] args` straight through — the host reads
+    /// <c>--safe-mode</c> out of them, and Kestrel parses a handful of its own flags.</summary>
     public required string[] Args { get; init; }
 
     /// <summary>
-    /// Register this app's own services — its Domain-to-Data composition
-    /// root — into the shared container every plugin's <c>ConfigureServices</c>
-    /// also contributes to. Invoked first, before any plugin has loaded, so
-    /// these registrations are exactly the ones available immediately; a
-    /// plugin registering, say, <c>IPaymentProvider</c> can itself depend on
-    /// (constructor-inject) anything registered here, and gets the SAME
-    /// singleton instance the app uses — nothing gets instantiated twice.
+    /// The application's composition root: registers its own services into
+    /// the container every plugin's <c>ConfigureServices</c> also contributes
+    /// to. Invoked first, before any plugin has loaded, so these registrations
+    /// are exactly the ones available immediately; a plugin registering, say,
+    /// <c>IPaymentProvider</c> can itself depend on (constructor-inject)
+    /// anything registered here.
+    ///
+    /// **Runs once per composition, not once per process.** The first boot
+    /// and every hot reload (<see cref="IAppLifecycle.ReloadAsync"/>) call it
+    /// against a fresh <see cref="IServiceCollection"/>. Two consequences:
+    ///
+    /// 1. It must not capture process state — no local of <c>Main</c> mutated
+    ///    from inside, no <c>static</c> written here and read elsewhere. It
+    ///    builds a container from inputs; that is all.
+    /// 2. Anything that must survive a reload (a settings store, a document
+    ///    folder, an open database connection the app chooses to keep) is
+    ///    created BEFORE <see cref="NetVueHost.Run"/> and registered here as an
+    ///    instance (<c>services.AddSingleton&lt;IFoo&gt;(foo)</c>). Anything
+    ///    registered by type is rebuilt with the container, which is the
+    ///    right default for everything else.
     /// <code>
-    /// ConfigureServices = services => services.AddSingleton&lt;ICatalogRepository, InMemoryCatalogRepository&gt;(),
+    /// ConfigureServices = services => services.AddSingleton&lt;ICatalogRepository&gt;(catalog),
     /// </code>
     /// </summary>
     public Action<IServiceCollection>? ConfigureServices { get; init; }
@@ -50,26 +64,22 @@ public sealed class NetVueHostOptions
     /// (MapGet/MapPost/etc. with normal JSON body binding), for an app whose
     /// presentation layer lives in the App project itself rather than (or in
     /// addition to) a plugin's <c>IAppModule.MapApi</c>. Invoked once, after
-    /// the startup-status and plugin catch-all routes are registered but
-    /// before the server starts serving — same ordering constraint as those:
-    /// routes added after <c>RunAsync()</c> don't take effect for an
+    /// the host's own routes are registered but before the server starts
+    /// serving — routes added after that point don't take effect for an
     /// already-running Kestrel instance.
     ///
-    /// The <see cref="IServiceProvider"/> passed alongside the app resolves
-    /// against <see cref="ConfigureServices"/>'s registrations immediately,
-    /// and starts additionally resolving every plugin's registrations too
-    /// once discovery finishes (see <see cref="SwappableServiceProvider"/>).
-    /// NOTE: this is NOT `app.Services` (PhotinoServer builds and owns that
-    /// one before this hook ever runs, so it can't reflect plugin
-    /// registrations discovered afterward) — resolve explicitly from the
-    /// `services` parameter inside each handler body (so the lookup happens
-    /// per request, against whatever is current), not via a minimal-API
-    /// `[FromServices]` constructor-style parameter, which would silently
-    /// bind against `app.Services` instead:
+    /// The <see cref="IServiceProvider"/> passed alongside the app always
+    /// resolves against the CURRENT composition — the one built by the latest
+    /// <see cref="ConfigureServices"/> run and every active plugin. Resolve
+    /// from it inside each handler body (so the lookup happens per request),
+    /// never via a minimal-API <c>[FromServices]</c> parameter, which would
+    /// silently bind against Kestrel's own, plugin-less <c>app.Services</c>:
     /// <code>
     /// ConfigureApi = (app, services) => app.MapGet("/api/catalog",
     ///     () => services.GetRequiredService&lt;ICatalogRepository&gt;().GetCatalog()),
     /// </code>
+    /// The same provider resolves <see cref="IAppLifecycle"/>, which is how an
+    /// app endpoint asks for a reload.
     /// </summary>
     public Action<WebApplication, IServiceProvider>? ConfigureApi { get; init; }
 
@@ -83,33 +93,83 @@ public sealed class NetVueHostOptions
     /// step. But activation cannot be a plugin's private business: a host that
     /// cannot see a plugin is switched off publishes it anyway, which is
     /// precisely the bug this exists to fix. So the app lends its store.
-    ///
-    /// Null is a deliberate, working default: an application that has not
-    /// wired this up behaves exactly as before, with everything enabled.
     /// </summary>
     public IPluginActivationStore? ActivationStore { get; init; }
 
     /// <summary>
-    /// The application's OWN background services — a catalogue cache to keep
-    /// warm, a queue to drain. A plugin declares its own through
-    /// <see cref="NetVue.Core.IAppModule.GetBackgroundServices"/> instead.
+    /// The application's OWN background services, as already-built instances
+    /// — a catalogue cache to keep warm, a queue to drain. A plugin declares
+    /// its own through <see cref="IAppModule.GetBackgroundServices"/> instead.
     ///
-    /// Started as soon as the container is built, before plugin discovery, and
-    /// stopped when the window closes. See
-    /// <see cref="NetVue.Core.BackgroundServiceHost"/> for the guarantees:
-    /// one instance per name, cancelled on shutdown, and a failure that stays
-    /// inside the service that caused it.
-    ///
-    /// A plain, already-built list — which is exactly the problem for
-    /// <see cref="TwoPhaseStartup"/>: building the service usually means
-    /// building whatever it wraps (a catalogue cache holding a live database
-    /// connection, say) BEFORE <c>Run</c> is even called, which is precisely
-    /// the "app's own data loads before launch" this option exists to
-    /// prevent. An app using <see cref="TwoPhaseStartup"/> should leave this
-    /// empty and use <see cref="BackgroundServicesOnLaunch"/> instead; kept
-    /// here, unchanged, for an app that isn't using two-phase startup at all.
+    /// Started once per composition, from the final container, and stopped
+    /// before the next one (or when the window closes). The SAME instances
+    /// are restarted on reload, so a service listed here must be re-runnable:
+    /// <see cref="PeriodicBackgroundService"/> is, by construction. A service
+    /// that must be rebuilt per composition belongs in
+    /// <see cref="BackgroundServicesFactory"/>.
     /// </summary>
-    public IReadOnlyList<NetVue.Core.IBackgroundService> BackgroundServices { get; init; } = [];
+    public IReadOnlyList<IBackgroundService> BackgroundServices { get; init; } = [];
+
+    /// <summary>
+    /// Background services built from the composed container, once per
+    /// composition — for a service that depends on something
+    /// <see cref="ConfigureServices"/> or a plugin registered, and must be
+    /// rebuilt with it:
+    /// <code>
+    /// BackgroundServicesFactory = services =>
+    ///     [new CatalogRefreshService(services.GetRequiredService&lt;CachedCatalogRepository&gt;(), interval)],
+    /// </code>
+    /// </summary>
+    public Func<IServiceProvider, IReadOnlyList<IBackgroundService>>? BackgroundServicesFactory { get; init; }
+
+    /// <summary>
+    /// The application's veto on <see cref="IAppLifecycle.ReloadAsync"/>:
+    /// returns a reason to refuse, or null to allow. Consulted on every
+    /// reload request, before anything is torn down.
+    ///
+    /// This is where "not while a customer is paying" lives. The host knows
+    /// nothing about transactions; the application does, and says so here in
+    /// one sentence an operator can read.
+    /// </summary>
+    public Func<string?>? ReloadGuard { get; init; }
+
+    /// <summary>
+    /// Start in <see cref="LifecycleState.SafeMode"/>: compose the application
+    /// without initialising any plugin, so an operator can fix a configuration
+    /// that stopped the normal start, then <see cref="IAppLifecycle.ReloadAsync"/>
+    /// to leave it.
+    ///
+    /// Null (the default) decides from the environment: <c>--safe-mode</c> in
+    /// <see cref="Args"/>, or <c>NETVUE_SAFE_MODE=1</c>. An application with its
+    /// own reason — a boot marker saying the last start never reached Running
+    /// — sets this explicitly. The host ALSO falls back to safe mode on its own
+    /// when a composition throws, whatever this says.
+    /// </summary>
+    public bool? SafeMode { get; init; }
+
+    /// <summary>
+    /// Which <see cref="AppEventBus"/> events are forwarded to the Vue shell
+    /// over the server-to-client channel (<c>GET /events</c>). Null forwards
+    /// every event; an application with payloads that must not reach the
+    /// browser — a sale with a customer's details, say — filters here.
+    /// Lifecycle events (<see cref="LifecycleEvents"/>) are always forwarded,
+    /// since the shell depends on them to reload its page.
+    /// </summary>
+    public Func<AppEvent, bool>? ForwardEventToClient { get; init; }
+
+    /// <summary>
+    /// Where plugins are scanned for. Null (the default) resolves exactly as
+    /// before: <c>NETVUE_PLUGINS_DIR</c>, else <c>plugins/</c> relative to the
+    /// solution/app. Set for a test that stages its own plugin folders.
+    /// </summary>
+    public string? PluginsRoot { get; init; }
+
+    /// <summary>
+    /// Where the shell's static files live and where <c>manifest.json</c> and
+    /// the published plugin bundles are written. Null (the default) is
+    /// <c>wwwroot/</c> next to the executable. Set for a test.
+    /// </summary>
+    public string? WebRoot { get; init; }
 
     /// <summary>
     /// Serve every response with the three cross-origin isolation headers, so
@@ -130,67 +190,4 @@ public sealed class NetVueHostOptions
     /// simply stops loading.
     /// </summary>
     public bool CrossOriginIsolated { get; init; }
-
-    /// <summary>
-    /// When true, splits startup into two phases instead of one:
-    ///
-    /// 1. **Pre-launch.** The window opens showing whatever the app's own
-    ///    client renders for it (typically a settings/plugin-activation
-    ///    screen — the SAME one <c>/plugin-settings</c> and
-    ///    <c>/plugin-activation</c> already serve today). Plugins are
-    ///    DISCOVERED (assemblies loaded, modules instantiated, settings
-    ///    sections and activation exposed) but none of them is INITIALISED —
-    ///    no plugin's <c>InitializeAsync</c> has run, no plugin background
-    ///    service is started. <see cref="ConfigureServices"/> still runs
-    ///    immediately (an app with genuinely cheap registrations may keep
-    ///    using it), but <see cref="ConfigureServicesOnLaunch"/> and
-    ///    <see cref="BackgroundServicesOnLaunch"/> do not — by construction,
-    ///    since they don't exist until phase 2 asks for them.
-    /// 2. **Launch.** Triggered by <c>POST /launch</c> (the app's own client
-    ///    calls this — a button on the pre-launch screen, or an unattended
-    ///    kiosk calling it itself after a timeout). Everything phase 1
-    ///    deferred now runs: <see cref="ConfigureServicesOnLaunch"/>, then
-    ///    every discovered plugin's <c>InitializeAsync</c> (respecting
-    ///    whatever activation decisions were made during phase 1 — a plugin
-    ///    switched off in the pre-launch screen never gets initialised at
-    ///    all), then <see cref="BackgroundServicesOnLaunch"/>.
-    ///
-    /// False (the default) preserves today's single-phase behaviour exactly
-    /// — nothing here is a behaviour change for an app that does not opt in.
-    /// </summary>
-    public bool TwoPhaseStartup { get; init; }
-
-    /// <summary>
-    /// Registers the app's own DATA-touching services — a catalogue
-    /// repository backed by a live database connection, an order
-    /// repository, anything that is genuinely "the app's own data" rather
-    /// than a plain type registration. Only meaningful with
-    /// <see cref="TwoPhaseStartup"/> set: invoked once, when launch is
-    /// triggered, never during pre-launch. Ignored (never invoked) when
-    /// <see cref="TwoPhaseStartup"/> is false — use
-    /// <see cref="ConfigureServices"/> for a single-phase app instead.
-    ///
-    /// Runs after every plugin's <c>ConfigureServices</c> in this case (the
-    /// reverse of the single-phase order, where the app registers first) —
-    /// plugins are already known once launch is possible at all, but a
-    /// plugin's own <c>ConfigureServices</c> having already run first is
-    /// what let single-phase apps depend on plugin-registered types from
-    /// their own registration; that ordering still holds because BOTH now
-    /// run inside the SAME phase-2 pass, plugins first.
-    /// </summary>
-    public Action<IServiceCollection>? ConfigureServicesOnLaunch { get; init; }
-
-    /// <summary>
-    /// The two-phase equivalent of <see cref="BackgroundServices"/> — built
-    /// from the FINAL, fully-composed service provider (so it can resolve a
-    /// repository <see cref="ConfigureServicesOnLaunch"/> just registered,
-    /// rather than closing over a value constructed too early), and started
-    /// only once launch actually happens. Ignored when
-    /// <see cref="TwoPhaseStartup"/> is false.
-    /// <code>
-    /// BackgroundServicesOnLaunch = services =>
-    ///     [new CatalogRefreshService(services.GetRequiredService&lt;CachedCatalogRepository&gt;(), interval)],
-    /// </code>
-    /// </summary>
-    public Func<IServiceProvider, IReadOnlyList<NetVue.Core.IBackgroundService>>? BackgroundServicesOnLaunch { get; init; }
 }

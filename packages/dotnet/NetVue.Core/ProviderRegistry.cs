@@ -34,8 +34,15 @@ namespace NetVue.Core;
 /// </example>
 /// </summary>
 /// <typeparam name="TProvider">The concern's own interface, deriving from <see cref="IKeyedProvider"/>.</typeparam>
-public abstract class ProviderRegistry<TProvider> where TProvider : class, IKeyedProvider
+public abstract class ProviderRegistry<TProvider> : IResettableRegistry where TProvider : class, IKeyedProvider
 {
+    protected ProviderRegistry()
+    {
+        // So the host's hot reload can find and empty this registry without
+        // knowing its concrete type — see ProviderRegistries.
+        ProviderRegistries.Track(this);
+    }
+
     // Registration happens a handful of times, only while plugins are being
     // loaded; Get/Resolve/All are what a plugin's own endpoint handlers call
     // on every request afterwards (e.g. "which card terminal is configured
@@ -119,6 +126,25 @@ public abstract class ProviderRegistry<TProvider> where TProvider : class, IKeye
                 appended[current.Length] = provider;
                 _ordered = appended;
             }
+        }
+    }
+
+    /// <summary>
+    /// Forgets every registration.
+    ///
+    /// Called by the host between unloading the plugins and discovering them
+    /// again (<c>IAppLifecycle.ReloadAsync</c>): the providers registered so
+    /// far belong to assemblies that are about to be gone, and the next
+    /// discovery registers their replacements. Application code has no reason
+    /// to call this outside that sequence — a registry that is emptied while
+    /// the application runs leaves every endpoint without a provider.
+    /// </summary>
+    public void Reset()
+    {
+        lock (_writeLock)
+        {
+            _snapshot = FrozenDictionary<string, TProvider>.Empty.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+            _ordered = [];
         }
     }
 

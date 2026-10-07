@@ -24,6 +24,13 @@ public sealed class PluginModule : IAppModule
     // if there's nothing slow to do.
     // public async Task InitializeAsync() { ... }
 
+    // If InitializeAsync opened something — a connection, a native handle, a
+    // file — implement IAsyncDisposable (or IDisposable) to close it: the
+    // host calls it on shutdown and on every hot reload, just before this
+    // plugin's assemblies are unloaded. Registrations into a
+    // ProviderRegistry and AppEventBus subscriptions need no disposal.
+    // public ValueTask DisposeAsync() { ... }
+
     // Override IAppModule.MapApi for a backend API this plugin's client
     // bundle can call — one handler per endpoint instead of a manual
     // if/switch, reachable at /api/NetVuePlugin/{subPath}. Same MapGet(...)

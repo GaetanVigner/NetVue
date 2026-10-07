@@ -56,7 +56,7 @@ internal static class NetVueStaticFileServer
     /// NetVueHost's catch-all route for why that ordering is not optional).
     /// </summary>
     /// <param name="baseUrl">e.g. <c>http://localhost:8000</c>, for the window to navigate to.</param>
-    public static WebApplication Create(string[] args, out string baseUrl, bool crossOriginIsolated = false)
+    public static WebApplication Create(string[] args, out string baseUrl, bool crossOriginIsolated = false, string? webRootOverride = null)
     {
         var port = FindFreePort();
         baseUrl = $"http://localhost:{port}";
@@ -106,7 +106,7 @@ internal static class NetVueStaticFileServer
             });
         }
 
-        var webRoot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+        var webRoot = webRootOverride ?? Path.Combine(AppContext.BaseDirectory, "wwwroot");
         var providers = new List<IFileProvider>();
 
         // Physical first: a file on disk wins over an embedded one of the same

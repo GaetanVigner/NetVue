@@ -110,6 +110,13 @@ dotnet new uninstall ./templates/Plugin
   or off per client) don't need any of this — that's just a flag read from
   config/license and an `if` in the UI. This template doesn't model that; add
   a settings/license service to the App project for it if you need one.
+- **The composition is rebuildable.** The host composes the app (its
+  services, every plugin, the manifest) at boot and again on
+  `IAppLifecycle.ReloadAsync` — plugins disposed and their load contexts
+  unloaded in between — so a configuration change takes effect without the
+  process, the window or the server restarting. A safe mode composes with
+  no plugin at all when one of them stops the normal start. See
+  `templates/App/README.md`, "Lifecycle".
 - **Plugins** (client-specific C# logic and screens that shouldn't live in the
   main codebase at all) are what this template is for: an isolated
   `AssemblyLoadContext` per plugin on the .NET side, a native `import()` of a

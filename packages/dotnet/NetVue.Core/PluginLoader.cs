@@ -1,7 +1,55 @@
+using System.Runtime.Loader;
+
 namespace NetVue.Core;
 
+/// <summary>
+/// The host's grip on one plugin's isolated load context — what lets a hot
+/// reload actually release a plugin's assemblies rather than leaving every
+/// previous generation loaded until the process exits.
+///
+/// Exposed as an opaque handle rather than the <see cref="AssemblyLoadContext"/>
+/// itself: the only legitimate operation outside the loader is
+/// <see cref="Unload"/>, and handing the context out invites code to hold a
+/// reference to it, which is precisely what prevents collection.
+/// </summary>
+public sealed class PluginHandle
+{
+    private readonly WeakReference<AssemblyLoadContext> _context;
+    private AssemblyLoadContext? _strong;
+
+    internal PluginHandle(AssemblyLoadContext context)
+    {
+        _strong = context;
+        _context = new WeakReference<AssemblyLoadContext>(context);
+    }
+
+    /// <summary>
+    /// Begins unloading the plugin's assemblies. The runtime completes it once
+    /// nothing references them any more — which is why the host disposes the
+    /// module, empties the registries and the event bus, and rebuilds the
+    /// service container BEFORE calling this: each of those holds references
+    /// that would otherwise pin the context forever.
+    ///
+    /// Idempotent. Safe to call on a plugin whose load failed (nothing to do).
+    /// </summary>
+    public void Unload()
+    {
+        var context = Interlocked.Exchange(ref _strong, null);
+        context?.Unload();
+    }
+
+    /// <summary>
+    /// A weak reference to the context, for a test that wants to observe
+    /// collection after <see cref="Unload"/>. Not for production code: the
+    /// whole point of the handle is not to hand the context out.
+    /// </summary>
+    public WeakReference ContextForTests() =>
+        _context.TryGetTarget(out var context) ? new WeakReference(context) : new WeakReference(null);
+}
+
 /// <summary>A successfully loaded plugin: its C# module instance plus where its built Vue bundle lives on disk.</summary>
-public sealed record LoadedPlugin(string FolderName, IAppModule Module, string ClientDistPath);
+/// <param name="Handle">The load context, for the host to unload on reload. Null only for a module not loaded through <see cref="PluginLoader"/> (tests).</param>
+public sealed record LoadedPlugin(string FolderName, IAppModule Module, string ClientDistPath, PluginHandle? Handle = null);
 
 /// <summary>
 /// A plugin whose module has been instantiated but not yet initialised —
@@ -11,7 +59,8 @@ public sealed record LoadedPlugin(string FolderName, IAppModule Module, string C
 /// off this; anything that touches the outside world (InitializeAsync) has
 /// deliberately not run yet.
 /// </summary>
-public sealed record DiscoveredPlugin(string FolderName, string PluginDir, IAppModule Module);
+/// <param name="Handle">The load context, for the host to unload on reload.</param>
+public sealed record DiscoveredPlugin(string FolderName, string PluginDir, IAppModule Module, PluginHandle? Handle = null);
 
 /// <summary>
 /// Scans a plugins directory and loads every subfolder that looks like a plugin.
@@ -25,18 +74,14 @@ public sealed record DiscoveredPlugin(string FolderName, string PluginDir, IAppM
 /// progress if provided) rather than crashing the host.
 ///
 /// **Two stages, exposed separately.** <see cref="Discover"/> (assembly
-/// loading, instantiation — read-only, no plugin code runs) and
+/// loading, instantiation — no plugin code runs beyond the constructor) and
 /// <see cref="InitializeAsync"/> (dependency ordering, then each active
-/// plugin's own InitializeAsync — where a plugin actually registers into a
-/// shared registry, opens a connection, starts touching the outside world)
-/// used to be one inseparable pass. They are split so a host can run
-/// discovery ALONE — enough to expose every plugin's settings and
-/// activation switch — well before deciding to run the rest, which is
-/// exactly what <c>NetVueHostOptions.TwoPhaseStartup</c> needs: a
-/// pre-launch screen that shows and lets an operator adjust plugin
-/// configuration without any plugin's InitializeAsync having run at all.
-/// <see cref="LoadAllAsync"/> composes both stages back to back, unchanged,
-/// for the (default) single-phase case.
+/// plugin's own InitializeAsync — where a plugin registers into a shared
+/// registry, opens a connection, starts touching the outside world). The
+/// split lets the host read every plugin's settings schema and activation
+/// switch off the discovered set before deciding what to initialise, and lets
+/// a test observe one without the other. <see cref="LoadAllAsync"/> composes
+/// both back to back, which is what the host does on every composition.
 /// </summary>
 public static class PluginLoader
 {
@@ -67,7 +112,7 @@ public static class PluginLoader
         foreach (var pluginDir in pluginDirs)
         {
             var folderName = Path.GetFileName(pluginDir);
-            var (module, failureReason) = TryInstantiateModule(pluginDir);
+            var (module, handle, failureReason) = TryInstantiateModule(pluginDir);
 
             if (module is null)
             {
@@ -77,7 +122,7 @@ public static class PluginLoader
                 continue;
             }
 
-            discovered.Add(new DiscoveredPlugin(folderName, pluginDir, module));
+            discovered.Add(new DiscoveredPlugin(folderName, pluginDir, module, handle));
         }
 
         return discovered;
@@ -123,12 +168,19 @@ public static class PluginLoader
     /// existing behaviour for an application that never wired up
     /// <c>NetVueHostOptions.ActivationStore</c> at all.
     /// </param>
+    /// <param name="initializeNone">
+    /// True to treat every plugin as switched off for this pass, whatever the
+    /// settings say — the host's safe mode. The plugins are still returned
+    /// (settings and activation stay editable, which is the point of safe
+    /// mode), none runs any code beyond <see cref="IAppModule.UseServices"/>.
+    /// </param>
     public static async Task<IReadOnlyList<LoadedPlugin>> InitializeAsync(
         IReadOnlyList<DiscoveredPlugin> discovered, StartupProgress? progress = null, IServiceProvider? services = null,
-        Func<IReadOnlyDictionary<string, string>>? readActivationSettings = null)
+        Func<IReadOnlyDictionary<string, string>>? readActivationSettings = null,
+        bool initializeNone = false)
     {
         var loaded = new List<LoadedPlugin>();
-        var candidates = discovered.Select(d => (d.FolderName, d.PluginDir, d.Module)).ToList();
+        var candidates = discovered.ToList();
 
         // Resolved from every DISCOVERED candidate, before any of them is
         // initialised. Name/RequiredPlugins/EnabledByDefault/CanBeDisabled are
@@ -138,10 +190,17 @@ public static class PluginLoader
         var descriptors = DescribeActivation(discovered);
         var activation = PluginActivation.Resolve(descriptors, readActivationSettings?.Invoke() ?? EmptySettings);
 
-        // Parents before children, skipping anything whose requirements are absent.
+        // A plugin whose InitializeAsync threw is not "present" for its
+        // children: a child that initialises against a parent that never
+        // finished setting up half-works in ways nobody can diagnose from the
+        // settings screen. Tracked here, consulted below.
         var present = candidates.Select(c => c.Module.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var (folderName, pluginDir, module) in OrderByDependency(candidates))
+        var failed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var candidate in OrderByDependency(candidates))
         {
+            var (folderName, pluginDir, module, handle) = candidate;
+
             var missing = module.RequiredPlugins.Where(r => !present.Contains(r)).ToList();
             if (missing.Count > 0)
             {
@@ -151,6 +210,14 @@ public static class PluginLoader
                 // its own management screen; one that refuses to boot needs
                 // someone on site.
                 progress?.Report($"{folderName}: requires {string.Join(", ", missing)}, not installed");
+                continue;
+            }
+
+            var blockedBy = module.RequiredPlugins.Where(failed.Contains).ToList();
+            if (blockedBy.Count > 0)
+            {
+                progress?.Report($"{folderName}: requires {string.Join(", ", blockedBy)}, which failed to initialize");
+                failed.Add(module.Name);
                 continue;
             }
 
@@ -165,15 +232,16 @@ public static class PluginLoader
                 module.UseServices(services);
             }
 
-            if (!(activation.GetValueOrDefault(module.Name)?.IsEnabled ?? true))
+            var active = !initializeNone && (activation.GetValueOrDefault(module.Name)?.IsEnabled ?? true);
+            if (!active)
             {
                 // Not initialised — see readActivationSettings's doc comment
                 // for why this is a correctness fix, not just tidiness. Still
                 // added to `loaded` below: its own settings must stay
                 // editable, and switching it back on later needs it tracked
                 // without a rescan.
-                progress?.Report($"{folderName}: désactivé");
-                loaded.Add(new LoadedPlugin(folderName, module, Path.Combine(pluginDir, "client", "dist")));
+                progress?.Report(initializeNone ? $"{folderName}: mode sans échec" : $"{folderName}: désactivé");
+                loaded.Add(new LoadedPlugin(folderName, module, Path.Combine(pluginDir, "client", "dist"), handle));
                 continue;
             }
 
@@ -185,27 +253,57 @@ public static class PluginLoader
             {
                 Console.Error.WriteLine($"'{module.Name}'.InitializeAsync() threw: {ex.Message}");
                 progress?.Report($"{folderName}: failed to initialize");
+                failed.Add(module.Name);
                 continue;
             }
 
             progress?.Report($"Loaded {module.Name}");
-            loaded.Add(new LoadedPlugin(folderName, module, Path.Combine(pluginDir, "client", "dist")));
+            loaded.Add(new LoadedPlugin(folderName, module, Path.Combine(pluginDir, "client", "dist"), handle));
         }
 
         return loaded;
     }
 
     /// <summary>
-    /// <see cref="Discover"/> followed immediately by <see cref="InitializeAsync"/> —
-    /// the single-phase behaviour every NetVue app used before
-    /// <c>NetVueHostOptions.TwoPhaseStartup</c> existed, and still the right
-    /// call for an app that doesn't use it. Kept as one call for source
-    /// compatibility with every existing caller of this method.
+    /// <see cref="Discover"/> followed immediately by <see cref="InitializeAsync"/>
+    /// — one composition pass, as the host runs it at boot and on every reload.
     /// </summary>
     public static Task<IReadOnlyList<LoadedPlugin>> LoadAllAsync(
         string pluginsRoot, StartupProgress? progress = null, IServiceProvider? services = null,
-        Func<IReadOnlyDictionary<string, string>>? readActivationSettings = null) =>
-        InitializeAsync(Discover(pluginsRoot, progress), progress, services, readActivationSettings);
+        Func<IReadOnlyDictionary<string, string>>? readActivationSettings = null,
+        bool initializeNone = false) =>
+        InitializeAsync(Discover(pluginsRoot, progress), progress, services, readActivationSettings, initializeNone);
+
+    /// <summary>
+    /// Releases what a module holds, if it says it holds anything:
+    /// <see cref="IAsyncDisposable"/> first, else <see cref="IDisposable"/>,
+    /// else nothing. A disposer that throws is reported through the return
+    /// value rather than propagated — the host is in the middle of tearing a
+    /// whole composition down and one plugin's failure to let go must not
+    /// stop the others from being disposed.
+    /// </summary>
+    /// <returns>Null when disposal succeeded or was not needed; the exception otherwise.</returns>
+    public static async Task<Exception?> DisposeModuleAsync(IAppModule module)
+    {
+        try
+        {
+            switch (module)
+            {
+                case IAsyncDisposable asyncDisposable:
+                    await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                    break;
+                case IDisposable disposable:
+                    disposable.Dispose();
+                    break;
+            }
+
+            return null;
+        }
+        catch (Exception e)
+        {
+            return e;
+        }
+    }
 
     /// <summary>
     /// Parents before children, so a child can rely on whatever its parent
@@ -219,21 +317,19 @@ public static class PluginLoader
     /// degrades to an arbitrary but stable order rather than an exception
     /// during startup.
     /// </summary>
-    internal static List<(string FolderName, string PluginDir, IAppModule Module)> OrderByDependency(
-        List<(string FolderName, string PluginDir, IAppModule Module)> candidates)
+    internal static List<DiscoveredPlugin> OrderByDependency(List<DiscoveredPlugin> candidates)
     {
-        var byName = new Dictionary<string, (string FolderName, string PluginDir, IAppModule Module)>(
-            StringComparer.OrdinalIgnoreCase);
+        var byName = new Dictionary<string, DiscoveredPlugin>(StringComparer.OrdinalIgnoreCase);
         foreach (var candidate in candidates)
         {
             byName.TryAdd(candidate.Module.Name, candidate);
         }
 
-        var ordered = new List<(string FolderName, string PluginDir, IAppModule Module)>(candidates.Count);
+        var ordered = new List<DiscoveredPlugin>(candidates.Count);
         var emitted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var visiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        void Visit((string FolderName, string PluginDir, IAppModule Module) candidate)
+        void Visit(DiscoveredPlugin candidate)
         {
             var name = candidate.Module.Name;
             // `visiting` is the cycle guard: without it A -> B -> A recurses
@@ -272,12 +368,12 @@ public static class PluginLoader
     /// the assembly is loaded. Initialising here would run children before
     /// their parents whenever the filesystem happened to list them first.
     /// </summary>
-    private static (IAppModule? Module, string? FailureReason) TryInstantiateModule(string pluginDir)
+    private static (IAppModule? Module, PluginHandle? Handle, string? FailureReason) TryInstantiateModule(string pluginDir)
     {
         var binDir = Path.Combine(pluginDir, "bin");
         if (!Directory.Exists(binDir))
         {
-            return (null, "no build output (bin/) yet");
+            return (null, null, "no build output (bin/) yet");
         }
 
         var folderName = Path.GetFileName(pluginDir);
@@ -291,13 +387,13 @@ public static class PluginLoader
 
         if (assemblyPath is null || !File.Exists(assemblyPath))
         {
-            return (null, "no plugin assembly found in bin/");
+            return (null, null, "no plugin assembly found in bin/");
         }
 
-        IAppModule module;
+        PluginLoadContext? context = null;
         try
         {
-            var context = new PluginLoadContext(assemblyPath);
+            context = new PluginLoadContext(assemblyPath);
             var assembly = context.LoadFromAssemblyPath(assemblyPath);
 
             var moduleType = GetLoadableTypes(assembly)
@@ -305,23 +401,24 @@ public static class PluginLoader
 
             if (moduleType is null)
             {
-                return (null, "no IAppModule implementation found");
+                context.Unload();
+                return (null, null, "no IAppModule implementation found");
             }
 
             if (Activator.CreateInstance(moduleType) is not IAppModule created)
             {
-                return (null, $"{moduleType.Name} could not be instantiated");
+                context.Unload();
+                return (null, null, $"{moduleType.Name} could not be instantiated");
             }
 
-            module = created;
+            return (created, new PluginHandle(context), null);
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"Failed to load plugin from '{assemblyPath}': {ex.Message}");
-            return (null, "failed to load");
+            context?.Unload();
+            return (null, null, "failed to load");
         }
-
-        return (module, null);
     }
 
     private static IEnumerable<Type> GetLoadableTypes(System.Reflection.Assembly assembly)

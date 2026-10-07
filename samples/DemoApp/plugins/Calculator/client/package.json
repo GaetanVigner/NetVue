@@ -8,7 +8,7 @@
     "dev": "vite build --watch"
   },
   "devDependencies": {
-    "@gaetanvigner/plugin-sdk": "^0.3.0",
+    "@gaetanvigner/plugin-sdk": "^0.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-vue": "^5.0.4",
     "@vue/tsconfig": "^0.5.1",

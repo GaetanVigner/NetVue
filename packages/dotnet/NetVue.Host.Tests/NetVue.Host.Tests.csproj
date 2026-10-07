@@ -26,6 +26,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\NetVue.Host\NetVue.Host.csproj" />
+    <!-- A real, single-IAppModule assembly the lifecycle tests stage into a
+         temporary plugins/ folder, so boot and reload exercise the actual
+         AssemblyLoadContext path — see NetVue.Core.Tests.FakePlugin's own
+         .csproj for why it is a separate project. -->
+    <ProjectReference Include="..\NetVue.Core.Tests.FakePlugin\NetVue.Core.Tests.FakePlugin.csproj" />
   </ItemGroup>
 
 </Project>

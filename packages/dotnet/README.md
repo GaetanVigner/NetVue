@@ -7,9 +7,17 @@
   (`IPluginApiBuilder`/`PluginApiBuilder`, `[PluginApi]`). Referenced by both
   a NetVue host app and every one of its plugins.
 - **NetVue.Host** — the Photino + Kestrel host itself (`NetVueHost.Run(...)`):
-  plugin discovery, manifest writing, the `/startup-status` and
-  `/api/{plugin}/{*subPath}` endpoints, window creation. Referenced only by
-  the host app project (`netvue-app`'s `*.App` project).
+  plugin discovery, manifest writing, the `/startup-status`,
+  `/api/{plugin}/{*subPath}`, `/lifecycle` and `/events` endpoints, window
+  creation, and the lifecycle (`NetVueRuntime`: one composition at boot,
+  `ReloadAsync` to run it again with plugins unloaded in between, safe
+  mode). `NetVueHost.StartHeadlessAsync` is the same host without a window.
+  Referenced only by the host app project (`netvue-app`'s `*.App` project).
+
+Core also carries what the lifecycle needs from every app: `IAppLifecycle`
+(the contract an app resolves to ask for a reload), `ProviderRegistry<T>.Reset`
+and `ProviderRegistries.ResetAll`, `AppEventBus.Clear`/`SubscribeAll`,
+`PluginHandle.Unload`, and `StartupProgress.Reset`.
 
 Both build as NuGet packages (`GeneratePackageOnBuild`), output to
 `../../artifacts/nuget` (gitignored).
@@ -28,13 +36,18 @@ for `PluginLoader`'s reflection scan):
 dotnet test packages/dotnet/NetVue.Core.Tests
 ```
 
-`NetVue.Host` isn't unit tested — `NetVueHost.Run` opens a real Photino
-window and blocks on it, which isn't something to spin up in a test run.
-It's covered instead by the manual end-to-end scaffold verification
-described in the root README (`dotnet new netvue-app` into a temp dir,
-build, run, hit the API). Pulling its plugin-discovery/manifest logic out
-into something unit-testable without Photino would be a reasonable follow-up
-if this needs tighter coverage later.
+`NetVue.Host.Tests` covers the static file server, the JSON context, the
+swappable provider, window configuration — and, through
+`NetVueHost.StartHeadlessAsync` (the host without a window), the whole
+lifecycle over real HTTP: boot, reload (registries emptied, background
+services restarted, bus subscribers dropped, a real plugin re-initialised
+from a fresh load context), the reload guard, safe mode and the fallback to
+it, and the server-events channel. `NetVueHost.Run` itself — the window —
+stays covered by the manual scaffold verification in the root README.
+
+```bash
+dotnet test packages/dotnet/NetVue.Host.Tests
+```
 
 ## Local development (current setup)
 

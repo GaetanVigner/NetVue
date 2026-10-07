@@ -4,14 +4,7 @@ namespace NetVue.Core;
 /// Snapshot polled by the Vue shell's startup overlay via the App's
 /// "/startup-status" endpoint.
 /// </summary>
-/// <param name="AwaitingLaunch">
-/// True only for a <c>NetVueHostOptions.TwoPhaseStartup</c> app, between
-/// pre-launch discovery finishing and <c>POST /launch</c> being called — see
-/// <see cref="StartupProgress.MarkAwaitingLaunch"/>. A single-phase app (the
-/// default) never sets this; existing client code that only ever reads
-/// <see cref="Done"/> keeps working exactly as before.
-/// </param>
-public sealed record StartupStatus(string Message, int Completed, int Total, bool Done, bool AwaitingLaunch = false);
+public sealed record StartupStatus(string Message, int Completed, int Total, bool Done);
 
 /// <summary>
 /// Minimal progress channel for the startup/plugin-loading phase. Call
@@ -30,6 +23,11 @@ public sealed record StartupStatus(string Message, int Completed, int Total, boo
 /// over HTTP from plain browser JS has no such constraint, so this type only
 /// ever needs to be a thread-safe in-memory value, never touch Photino
 /// itself.
+///
+/// The same instance lives for the whole process and is <see cref="Reset"/>
+/// at the start of every hot reload: the shell reloads its page, polls this
+/// again, and must see "not done" until the new composition is complete —
+/// otherwise it would fetch a manifest that is being rewritten.
 /// </summary>
 public sealed class StartupProgress
 {
@@ -38,7 +36,6 @@ public sealed class StartupProgress
     private int _completed;
     private int _total = 1;
     private bool _done;
-    private bool _awaitingLaunch;
 
     /// <summary>Call once discovery knows how many steps there'll be, before the first Report().</summary>
     public void SetTotal(int total)
@@ -71,38 +68,19 @@ public sealed class StartupProgress
     }
 
     /// <summary>
-    /// Pre-launch discovery is done and there is nothing more to do until an
-    /// operator (or the app itself) calls <c>POST /launch</c> — the shell
-    /// shows its pre-launch screen (plugin activation, settings) rather than
-    /// either the loading overlay or the real app. Only meaningful for a
-    /// <c>TwoPhaseStartup</c> app; a single-phase one never calls this.
+    /// Starts over: not done, nothing completed, one step until
+    /// <see cref="SetTotal"/> says otherwise. Called by the host at the start
+    /// of a hot reload, BEFORE it tells the client to reload its page, so the
+    /// reloaded page never observes the previous composition's Done.
     /// </summary>
-    public void MarkAwaitingLaunch(string message = "En attente du lancement")
-    {
-        lock (_lock)
-        {
-            _message = message;
-            _completed = _total;
-            _awaitingLaunch = true;
-        }
-    }
-
-    /// <summary>
-    /// Launch was triggered — resets the counters for phase 2's OWN progress
-    /// (the same discovery a single-phase app runs immediately, now running
-    /// for real) and clears <see cref="AwaitingLaunch"/>. <see cref="Done"/>
-    /// stays false until <see cref="Complete"/> is called at the end of
-    /// phase 2, exactly as it would for a single-phase app's one and only
-    /// phase.
-    /// </summary>
-    public void BeginLaunch(string message = "Démarrage…")
+    public void Reset(string message = "Restarting…")
     {
         lock (_lock)
         {
             _message = message;
             _completed = 0;
             _total = 1;
-            _awaitingLaunch = false;
+            _done = false;
         }
     }
 
@@ -110,7 +88,7 @@ public sealed class StartupProgress
     {
         lock (_lock)
         {
-            return new StartupStatus(_message, _completed, _total, _done, _awaitingLaunch);
+            return new StartupStatus(_message, _completed, _total, _done);
         }
     }
 }

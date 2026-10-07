@@ -98,4 +98,17 @@ export interface PluginHost {
 
   openModal(component: Component, props?: Record<string, unknown>): void
   closeModal(): void
+
+  /**
+   * Reacts to an event the host publishes on its server-to-client channel
+   * (NetVue.Host's `GET /events`, fed by the .NET `AppEventBus`): a scanner
+   * reading, a terminal answering, the host about to reload. The envelope is
+   * `{ name, payload, occurredAt }`; the publisher documents `payload`.
+   * Returns the unsubscribe function — a plugin that subscribes from a
+   * component should unsubscribe when it unmounts.
+   */
+  onServerEvent<TPayload = unknown>(
+    name: string,
+    handler: (event: { name: string; payload: TPayload; occurredAt: string }) => void,
+  ): () => void
 }

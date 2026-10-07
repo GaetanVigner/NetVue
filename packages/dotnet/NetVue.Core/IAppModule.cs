@@ -6,6 +6,17 @@ namespace NetVue.Core;
 /// Contract every plugin assembly must implement exactly one of. Discovered at
 /// runtime by <see cref="PluginLoader"/> — no central registration file needed,
 /// dropping a plugin folder under the plugins directory is enough.
+///
+/// **Disposal.** A module that holds a resource — a connection, a native
+/// handle, a file lock, a subscription it did not take through the event bus
+/// — implements <see cref="IAsyncDisposable"/> (preferred) or
+/// <see cref="IDisposable"/>. The host calls it when the application shuts
+/// down and, more importantly, on every hot reload
+/// (<see cref="IAppLifecycle.ReloadAsync"/>), just before the plugin's load
+/// context is unloaded: a resource that is not released there outlives the
+/// code that owned it. Registrations into a <see cref="ProviderRegistry{TProvider}"/>
+/// and subscriptions on <see cref="AppEventBus"/> need no disposal — the host
+/// empties both itself.
 /// </summary>
 public interface IAppModule
 {

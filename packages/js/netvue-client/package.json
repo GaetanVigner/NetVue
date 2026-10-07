@@ -1,6 +1,6 @@
 {
   "name": "@gaetanvigner/client",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": false,
   "publishConfig": {
     "access": "public"
@@ -28,7 +28,7 @@
     "bench": "vitest bench --run"
   },
   "dependencies": {
-    "@gaetanvigner/plugin-sdk": "^0.3.0"
+    "@gaetanvigner/plugin-sdk": "^0.4.0"
   },
   "peerDependencies": {
     "vue": "^3.4.21",
