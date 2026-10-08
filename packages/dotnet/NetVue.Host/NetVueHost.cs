@@ -243,6 +243,26 @@ public static class NetVueHost
                 .OrderBy(group => group.Plugin, StringComparer.Ordinal)]),
             JsonOptions));
 
+        // Compile-time modules' own minimal APIs (IEndpointModule): mapped
+        // once, here, behind a filter that answers 404 while the module is
+        // switched off. Handlers resolve through runtime.Services, which
+        // always points at the current composition. Plugins from disk keep
+        // the dispatched MapApi: a mapped delegate would pin their load
+        // context across reloads.
+        foreach (var module in options.Modules)
+        {
+            if (module is not IEndpointModule endpoints)
+            {
+                continue;
+            }
+
+            var name = module.Name;
+            var group = webApp.MapGroup(string.Empty);
+            group.AddEndpointFilter(async (context, next) =>
+                runtime.IsActive(name) ? await next(context).ConfigureAwait(false) : Results.NotFound());
+            endpoints.MapEndpoints(group, runtime.Services);
+        }
+
         // App-owned endpoints (this app's own presentation layer, as opposed
         // to a plugin's) — mapped last so they can freely use more specific
         // routes than the plugin catch-all above without route-ordering

@@ -80,6 +80,10 @@ internal sealed class NetVueRuntime : IAppLifecycle, IAsyncDisposable
 
     public IReadOnlyList<PluginActivationDescriptor> Installed => _current?.Installed ?? [];
 
+    /// <summary>True when the module is on in the current composition (or unknown to it: a name that is not installed is not a switched-off one).</summary>
+    public bool IsActive(string moduleName) =>
+        !Activation.TryGetValue(moduleName, out var status) || status.IsEnabled;
+
     public IReadOnlyDictionary<string, PluginActivationStatus> Activation
     {
         get => _current?.Activation ?? EmptyActivation;
@@ -275,7 +279,7 @@ internal sealed class NetVueRuntime : IAppLifecycle, IAsyncDisposable
         }
 
         var loaded = await PluginLoader.LoadAllAsync(
-            _pluginsRoot, Progress, Services, ReadActivationSettings, initializeNone: safeMode).ConfigureAwait(false);
+            _pluginsRoot, Progress, Services, ReadActivationSettings, initializeNone: safeMode, inProcess: _options.Modules).ConfigureAwait(false);
         composition.Plugins.AddRange(loaded);
 
         // Activation is resolved ONCE, here, for the whole set — the cascade
@@ -311,6 +315,13 @@ internal sealed class NetVueRuntime : IAppLifecycle, IAsyncDisposable
             plugin.Module.ConfigureServices(services);
             composition.ApiModules[plugin.FolderName] = plugin.Module;
             pluginServices.AddRange(plugin.Module.GetBackgroundServices());
+
+            if (plugin.InProcess)
+            {
+                // Compiled into the host: its screens are in the shell's own
+                // bundle, nothing to publish, nothing in the manifest.
+                continue;
+            }
 
             if (!Directory.Exists(plugin.ClientDistPath))
             {

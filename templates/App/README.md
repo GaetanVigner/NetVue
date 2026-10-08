@@ -315,3 +315,17 @@ includes it in the manifest when present; `@gaetanvigner/client`'s loader inject
 a `<link>` for it before importing the plugin's JS. Nothing to do on your end
 unless you're touching the loader itself — this is just why a plugin's
 styles show up without an explicit CSS import anywhere in the shell.
+
+## Compile-time modules
+
+`NetVueHostOptions.Modules` takes `IAppModule` instances linked into the
+host. They run through the same composition as the plugins found in
+`plugins/` (order, activation, settings, health, dispatch, background
+services, dispose) and compose first, so a plugin may require one. They
+have no load context and no bundle of their own — their screens are part
+of the shell's build — and they may map minimal-API endpoints by also
+implementing `IEndpointModule` (mapped once, 404 while switched off). A
+module whose loop needs its own services returns a
+`DeferredBackgroundService`, built against the final container when it
+starts. Use them for what defines a product edition; keep `plugins/` for
+what varies by site.

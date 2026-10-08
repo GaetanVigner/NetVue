@@ -18,7 +18,7 @@
 
 	<PropertyGroup>
 		<PackageId>NetVue.Host</PackageId>
-		<Version>0.11.0</Version>
+		<Version>0.12.0</Version>
 		<Description>Kestrel host for a NetVue app on PhotinoEnhanced: plugin discovery, manifest writing, the startup-status and plugin-API endpoints, window creation. Serves its own assets from a slim host rather than Photino.NET.Server.</Description>
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 		<PackageOutputPath>$(MSBuildThisFileDirectory)..\..\..\artifacts\nuget</PackageOutputPath>
@@ -48,7 +48,7 @@
 		     framework this project references, and NuGet says so (NU1510). Embedded
 		     does NOT — it is the one that still has to be asked for. -->
 		<PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" Version="9.0.0" />
-		<PackageReference Include="NetVue.Core" Version="0.10.0" />
+		<PackageReference Include="NetVue.Core" Version="0.11.0" />
 	</ItemGroup>
 
 	<ItemGroup>

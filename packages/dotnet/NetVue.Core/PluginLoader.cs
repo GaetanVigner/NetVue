@@ -49,7 +49,12 @@ public sealed class PluginHandle
 
 /// <summary>A successfully loaded plugin: its C# module instance plus where its built Vue bundle lives on disk.</summary>
 /// <param name="Handle">The load context, for the host to unload on reload. Null only for a module not loaded through <see cref="PluginLoader"/> (tests).</param>
-public sealed record LoadedPlugin(string FolderName, IAppModule Module, string ClientDistPath, PluginHandle? Handle = null);
+/// <param name="InProcess">
+/// A compile-time module (<c>NetVueHostOptions.Modules</c>): same contract,
+/// same lifecycle, no load context and no client bundle of its own — its
+/// screens are compiled into the shell.
+/// </param>
+public sealed record LoadedPlugin(string FolderName, IAppModule Module, string ClientDistPath, PluginHandle? Handle = null, bool InProcess = false);
 
 /// <summary>
 /// A plugin whose module has been instantiated but not yet initialised —
@@ -60,7 +65,7 @@ public sealed record LoadedPlugin(string FolderName, IAppModule Module, string C
 /// deliberately not run yet.
 /// </summary>
 /// <param name="Handle">The load context, for the host to unload on reload.</param>
-public sealed record DiscoveredPlugin(string FolderName, string PluginDir, IAppModule Module, PluginHandle? Handle = null);
+public sealed record DiscoveredPlugin(string FolderName, string PluginDir, IAppModule Module, PluginHandle? Handle = null, bool InProcess = false);
 
 /// <summary>
 /// Scans a plugins directory and loads every subfolder that looks like a plugin.
@@ -199,7 +204,7 @@ public static class PluginLoader
 
         foreach (var candidate in OrderByDependency(candidates))
         {
-            var (folderName, pluginDir, module, handle) = candidate;
+            var (folderName, pluginDir, module, handle, inProcess) = candidate;
 
             var missing = module.RequiredPlugins.Where(r => !present.Contains(r)).ToList();
             if (missing.Count > 0)
@@ -241,7 +246,7 @@ public static class PluginLoader
                 // editable, and switching it back on later needs it tracked
                 // without a rescan.
                 progress?.Report(initializeNone ? $"{folderName}: mode sans échec" : $"{folderName}: désactivé");
-                loaded.Add(new LoadedPlugin(folderName, module, Path.Combine(pluginDir, "client", "dist"), handle));
+                loaded.Add(new LoadedPlugin(folderName, module, inProcess ? "" : Path.Combine(pluginDir, "client", "dist"), handle, inProcess));
                 continue;
             }
 
@@ -258,7 +263,7 @@ public static class PluginLoader
             }
 
             progress?.Report($"Loaded {module.Name}");
-            loaded.Add(new LoadedPlugin(folderName, module, Path.Combine(pluginDir, "client", "dist"), handle));
+            loaded.Add(new LoadedPlugin(folderName, module, inProcess ? "" : Path.Combine(pluginDir, "client", "dist"), handle, inProcess));
         }
 
         return loaded;
@@ -271,8 +276,17 @@ public static class PluginLoader
     public static Task<IReadOnlyList<LoadedPlugin>> LoadAllAsync(
         string pluginsRoot, StartupProgress? progress = null, IServiceProvider? services = null,
         Func<IReadOnlyDictionary<string, string>>? readActivationSettings = null,
-        bool initializeNone = false) =>
-        InitializeAsync(Discover(pluginsRoot, progress), progress, services, readActivationSettings, initializeNone);
+        bool initializeNone = false, IReadOnlyList<IAppModule>? inProcess = null) =>
+        InitializeAsync([.. InProcess(inProcess ?? []), .. Discover(pluginsRoot, progress)], progress, services, readActivationSettings, initializeNone);
+
+    /// <summary>
+    /// Compile-time modules as candidates for the same pipeline as the
+    /// plugins found on disk: dependency order, activation, UseServices,
+    /// InitializeAsync. The folder name is the module's name — it is the key
+    /// of its <c>/api/&lt;Name&gt;/…</c> dispatch, as for a plugin.
+    /// </summary>
+    public static IReadOnlyList<DiscoveredPlugin> InProcess(IReadOnlyList<IAppModule> modules) =>
+        modules.Select(m => new DiscoveredPlugin(m.Name, "", m, null, InProcess: true)).ToList();
 
     /// <summary>
     /// Releases what a module holds, if it says it holds anything:

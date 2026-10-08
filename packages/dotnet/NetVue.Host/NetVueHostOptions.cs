@@ -59,6 +59,27 @@ public sealed class NetVueHostOptions
     public Action<IServiceCollection>? ConfigureServices { get; init; }
 
     /// <summary>
+    /// The app's compile-time modules: <see cref="IAppModule"/> instances
+    /// linked into the host rather than loaded from <c>plugins/</c>. Same
+    /// contract, same lifecycle (dependency order, activation, settings,
+    /// health, API dispatch, background services, dispose on reload), so a
+    /// module and a plugin are the same thing in two forms — and moving one
+    /// between the forms is moving a folder. Modules compose BEFORE the
+    /// plugins found on disk, so a plugin may depend on a module through
+    /// <see cref="IAppModule.RequiredPlugins"/>.
+    ///
+    /// What a compile-time module does not have: a load context (it is never
+    /// unloaded) and a client bundle of its own (its screens are compiled
+    /// into the shell). What it may have in addition: minimal-API endpoints
+    /// through <see cref="IEndpointModule"/>.
+    ///
+    /// Instances, not types: they live for the process and see every
+    /// composition, exactly like <see cref="ConfigureServices"/>. A module
+    /// holding state that must survive a reload keeps it on the instance.
+    /// </summary>
+    public IReadOnlyList<IAppModule> Modules { get; init; } = [];
+
+    /// <summary>
     /// Map this app's own backend endpoints directly on the real Kestrel
     /// <see cref="WebApplication"/> — plain ASP.NET Core Minimal APIs
     /// (MapGet/MapPost/etc. with normal JSON body binding), for an app whose

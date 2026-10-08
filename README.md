@@ -2,10 +2,28 @@
 
 [![CI](https://github.com/GaetanVigner/NetVue/actions/workflows/ci.yml/badge.svg)](https://github.com/GaetanVigner/NetVue/actions/workflows/ci.yml)
 
-`dotnet new` templates for a **Photino.NET + Vue 3** desktop app with a
-runtime plugin system: standard feature toggles for things baked into the
-main codebase, plus a real C#/Vue plugin loader for client-specific
-screens and logic that shouldn't live in the shared solution at all.
+`dotnet new` templates for a **Photino.NET + Vue 3** desktop app built as a
+**modular monolith where everything is a plugin**: a screen, a card, a
+popup, a banner, a background worker, a device driver, a provider behind a
+registry — each is an `IAppModule` with its own presentation, business
+logic and data, declaring its settings, its health, its API and its
+dependencies.
+
+The same `IAppModule` exists in two forms:
+
+| Form | Where it lives | Loaded | Switched | For |
+| --- | --- | --- | --- | --- |
+| **Plugin** | `plugins/<Name>/` next to the executable | at runtime, in its own `AssemblyLoadContext`, with its own Vue bundle | per installation, from the management screen (`PLUGIN_<NAME>_ENABLED`), effective at the next reload | what varies by site: a payment terminal, a loyalty scheme, a theme, a client-specific screen |
+| **Module** | a project linked into the host (`NetVueHostOptions.Modules`) | at compile time, in process, screens compiled into the shell | the same switch, or `CanBeDisabled = false` for what the product cannot run without | what defines a product edition: a Lite build and a Pro build are the same host with a different `Modules` list |
+
+Both go through one pipeline on every composition: dependency order
+(`RequiredPlugins`, a plugin may require a module), activation, settings
+(`/plugin-settings`), health (`/plugin-health`), API dispatch
+(`/api/<Name>/…`), background services, dispose on reload. **Moving a
+feature between the two forms is moving a folder**, with one asymmetry: a
+module may also map minimal-API endpoints through `IEndpointModule`, a
+plugin uses the dispatched `MapApi` (a mapped delegate would pin its load
+context across reloads).
 
 Two templates:
 
@@ -106,10 +124,12 @@ dotnet new uninstall ./templates/Plugin
 
 ## Why this shape
 
-- **Feature toggles** (turning a standard, already-shared-codebase feature on
-  or off per client) don't need any of this — that's just a flag read from
-  config/license and an `if` in the UI. This template doesn't model that; add
-  a settings/license service to the App project for it if you need one.
+- **One contract, two forms.** The question "module or plugin?" is not a
+  design question, it is a packaging one, answered per feature and
+  reversible: does this vary by site (plugin), or does it define the
+  edition (module)? Code written as an `IAppModule` does not care. A
+  feature toggle inside a module is just a setting the module reads; a
+  feature that a site may not have at all is a plugin.
 - **The composition is rebuildable.** The host composes the app (its
   services, every plugin, the manifest) at boot and again on
   `IAppLifecycle.ReloadAsync` — plugins disposed and their load contexts
