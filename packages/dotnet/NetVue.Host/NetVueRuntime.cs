@@ -323,6 +323,14 @@ internal sealed class NetVueRuntime : IAppLifecycle, IAsyncDisposable
                 continue;
             }
 
+            if (string.IsNullOrEmpty(plugin.Module.ClientEntryScript))
+            {
+                // A plugin without a screen (a driver, a provider, a worker)
+                // says so with an empty entry script: nothing to publish,
+                // nothing to warn about.
+                continue;
+            }
+
             if (!Directory.Exists(plugin.ClientDistPath))
             {
                 Console.WriteLine($"Plugin '{plugin.Module.Name}' has no built client bundle at " +
