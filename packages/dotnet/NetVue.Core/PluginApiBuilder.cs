@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -144,6 +145,46 @@ internal sealed class PluginApiBuilder : IPluginApiBuilder
     /// </summary>
     public void MapAttributed(object instance)
     {
+        // Bindings the source generator wrote at compile time win over the
+        // reflection scan below: same methods, same verbs and sub-paths, same
+        // errors for a malformed signature — but direct calls, which is what
+        // NativeAOT needs (see PluginApiRegistry). A plugin built before the
+        // generator existed has no registration and takes the scan, unchanged.
+        if (PluginApiRegistry.TryGet(instance.GetType(), out var bindings))
+        {
+            MapGenerated(instance, bindings);
+            return;
+        }
+
+        MapAttributedByReflection(instance);
+    }
+
+    private void MapGenerated(object instance, PluginApiBinding[] bindings)
+    {
+        foreach (var binding in bindings)
+        {
+            if (binding.InvalidSignatureError is not null || binding.Invoker is null)
+            {
+                throw new InvalidOperationException(binding.InvalidSignatureError
+                    ?? $"[PluginApi] binding for '{binding.SubPath}' has no invoker.");
+            }
+
+            var invoker = binding.Invoker;
+            _handlers[(binding.Method, binding.SubPath)] = request => invoker(instance, request);
+        }
+    }
+
+    // The JIT-only path. Under NativeAOT a plugin's [PluginApi] methods come
+    // from PluginApiRegistry instead (the generator ships inside the
+    // NetVue.Core package, so any plugin compiled against it has them), and
+    // plugin assemblies are rooted whole by NetVue.Host.Tauri's build targets,
+    // so even an older plugin keeps the metadata this scan reads.
+    [UnconditionalSuppressMessage("Trimming", "IL2075",
+        Justification = "Fallback for plugins compiled without NetVue.Core's generator; plugin assemblies are rooted.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050",
+        Justification = "Fallback for plugins compiled without NetVue.Core's generator; generated bindings are used under NativeAOT.")]
+    private void MapAttributedByReflection(object instance)
+    {
         var specs = AttributedSpecCache.GetOrAdd(instance.GetType(), DiscoverAttributedSpecs);
 
         foreach (var spec in specs)
@@ -214,6 +255,7 @@ internal sealed class PluginApiBuilder : IPluginApiBuilder
     /// </summary>
     private static readonly ConcurrentDictionary<Type, AttributedHandlerSpec[]> AttributedSpecCache = new();
 
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Fallback for plugins compiled without NetVue.Core's generator; plugin assemblies are rooted.")]
     private static AttributedHandlerSpec[] DiscoverAttributedSpecs(Type type)
     {
         List<AttributedHandlerSpec>? specs = null;

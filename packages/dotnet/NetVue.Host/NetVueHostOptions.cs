@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using NetVue.Engine;
 
 namespace NetVue.Host;
 
@@ -193,4 +194,35 @@ public sealed class NetVueHostOptions
     /// </code>
     /// </summary>
     public Func<IServiceProvider, IReadOnlyList<NetVue.Core.IBackgroundService>>? BackgroundServicesOnLaunch { get; init; }
+
+    /// <summary>
+    /// The app's own endpoints, declared once for every transport — the
+    /// counterpart of <see cref="ConfigureApi"/> that does not depend on
+    /// ASP.NET Core. Routes declared here answer identically under this host
+    /// and under NetVue.Host.Tauri, so an app meant to run in both should
+    /// prefer it. Exact paths; matched before the built-in endpoints and the
+    /// plugin API.
+    /// </summary>
+    public Action<INetVueRouteBuilder, IServiceProvider>? ConfigureRoutes { get; init; }
+
+    /// <summary>
+    /// This host's options as the transport-independent engine sees them:
+    /// plugins from the plugins/ folder, and manifest.json written to disk as
+    /// before (Kestrel's static files answer it ahead of the engine).
+    /// </summary>
+    public NetVueEngineOptions ToEngineOptions() => new()
+    {
+        ContentRoot = AppContext.BaseDirectory,
+        PluginSource = NetVuePluginSource.Folder,
+        WriteManifestFile = true,
+        ConfigureServices = ConfigureServices,
+        ConfigureRoutes = ConfigureRoutes,
+        ActivationStore = ActivationStore,
+        BackgroundServices = BackgroundServices,
+        TwoPhaseStartup = TwoPhaseStartup,
+        ConfigureServicesOnLaunch = ConfigureServicesOnLaunch,
+        BackgroundServicesOnLaunch = BackgroundServicesOnLaunch,
+        ConfigureWindow = ConfigureWindow,
+        CrossOriginIsolated = CrossOriginIsolated,
+    };
 }

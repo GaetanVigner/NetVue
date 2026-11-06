@@ -4,22 +4,12 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<!-- Ships with the SDK for Microsoft.Extensions.Configuration.Binder,
-		     off by default outside a PublishAot project. Turns
-		     WindowConfigLoader's `configuration.Bind(spec)` into
-		     compiler-generated, reflection-free code for WindowSpec (an
-		     interceptor call swapped in behind the same call site — no source
-		     change needed here) instead of the reflection-based
-		     ConfigurationBinder. See NetVue.Benchmarks/README.md's
-		     WindowConfigLoaderBenchmarks section for the measured effect, and
-		     https://learn.microsoft.com/dotnet/core/extensions/configuration-generator. -->
-		<EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
 	</PropertyGroup>
 
 	<PropertyGroup>
 		<PackageId>NetVue.Host</PackageId>
-		<Version>0.10.3</Version>
-		<Description>Kestrel host for a NetVue app on PhotinoEnhanced: plugin discovery, manifest writing, the startup-status and plugin-API endpoints, window creation. Serves its own assets from a slim host rather than Photino.NET.Server.</Description>
+		<Version>0.11.0</Version>
+		<Description>Kestrel + PhotinoEnhanced transport for a NetVue app: serves the shell, hands every other request to NetVue.Engine (plugin discovery, manifest, built-in endpoints, plugin API), opens the window.</Description>
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 		<PackageOutputPath>$(MSBuildThisFileDirectory)..\..\..\artifacts\nuget</PackageOutputPath>
 	</PropertyGroup>
@@ -38,7 +28,13 @@
 		     github.com/GaetanVigner/PhotinoEnhanced and its CHANGES-FROM-UPSTREAM.md.
 		     Namespace and assembly names are unchanged, so this is a package swap
 		     and not a source change. -->
-		<PackageReference Include="PhotinoEnhanced" Version="4.0.0-enhanced.2" />
+		<PackageReference Include="PhotinoEnhanced" Version="4.0.0-enhanced.2" Condition="'$(NetVueUpstreamPhotino)' != 'true'" />
+		<!-- Escape hatch for a machine with no access to the private
+		     photino-enhanced feed: `-p:NetVueUpstreamPhotino=true` builds against
+		     upstream Photino.NET from nuget.org instead. Same namespace and API, so
+		     nothing else changes — but WITHOUT the fork's Windows heap-corruption
+		     fix, so for local development and CI-less checks only, never a release. -->
+		<PackageReference Include="Photino.NET" Version="4.0.16" Condition="'$(NetVueUpstreamPhotino)' == 'true'" />
 		<!-- Photino.NET.Server is gone: NetVueStaticFileServer replaces it with a
 		     CreateSlimBuilder host, which is both measurably lighter and one fewer
 		     net6.0 dependency on a dormant upstream.
@@ -48,7 +44,10 @@
 		     framework this project references, and NuGet says so (NU1510). Embedded
 		     does NOT — it is the one that still has to be asked for. -->
 		<PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" Version="9.0.0" />
-		<PackageReference Include="NetVue.Core" Version="0.9.0" />
+		<PackageReference Include="NetVue.Core" Version="0.10.0" />
+		<!-- Discovery, activation, manifest, built-in endpoints and the plugin API
+		     all live here now; this package is the Kestrel/Photino transport. -->
+		<PackageReference Include="NetVue.Engine" Version="0.1.0" />
 	</ItemGroup>
 
 	<ItemGroup>

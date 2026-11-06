@@ -38,6 +38,10 @@ README for that caveat.
   loader, manifest, API dispatch) and `NetVue.Host` (`NetVueHost.Run(...)`:
   Photino/Kestrel wiring, plugin discovery, the startup-status and plugin-API
   endpoints). NuGet packages, referenced by the App/Plugin templates.
+- [`packages/tauri/netvue-shell`](packages/tauri/netvue-shell) — the generic
+  Rust/Tauri shell that runs a NetVue app compiled to a NativeAOT library
+  (`NetVue.Host.Tauri`): the same C# + Vue app, on Tauri instead of Photino,
+  with nothing app-specific in the Rust.
 - [`packages/js`](packages/js) — `@GaetanVigner/client` (the host shell:
   `createNetVueClient`, extension points, the vue/vue-router-sharing import
   map) and `@GaetanVigner/plugin-sdk` (the `PluginHost` type, a plugin's Vite

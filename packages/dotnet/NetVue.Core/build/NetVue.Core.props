@@ -1,0 +1,10 @@
+<Project>
+  <!-- Lets NetVue.Core's source generator read this property: an application
+       that sets <NetVueStaticPlugins>true</NetVueStaticPlugins> gets every
+       referenced plugin registered at compile time (StaticPluginCatalog) —
+       how a NativeAOT host, which cannot load plugin assemblies from disk,
+       knows which plugins it was built with. -->
+  <ItemGroup>
+    <CompilerVisibleProperty Include="NetVueStaticPlugins" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,13 @@
+[package]
+name = "wasi-plugin-host"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+wasmtime = { version = "50", features = ["component-model", "pulley", "cranelift"] }
+wasmtime-wasi = "50"
+anyhow = "1"
+
+[profile.release]
+opt-level = 3

@@ -1,0 +1,66 @@
+<Project>
+  <!--
+    <NetVuePlugin Include="..\plugins\Weather\Weather.csproj" /> in an app
+    project is the static counterpart of dropping a folder into plugins/:
+
+      1. a ProjectReference, so the plugin compiles into the library and the
+         generator can register its module;
+      2. a TrimmerRootAssembly, so NativeAOT keeps the plugin's metadata —
+         NetVueJson reads and writes plugin payloads (anonymous objects,
+         private records) by reflection, and an older plugin's [PluginApi]
+         methods may still be found that way;
+      3. its built Vue bundle (client/dist) copied to wwwroot/plugins/{name}
+         next to the library, on build and on publish — where the engine's
+         manifest points and its static files serve from.
+
+    {name} is the plugin project's file name, which is also its assembly name
+    and its folder name in the dynamic layout, so URLs are the same in both.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="@(NetVuePlugin)" />
+    <TrimmerRootAssembly Include="@(NetVuePlugin->'%(Filename)')" />
+  </ItemGroup>
+
+  <!-- The five C entry points the shell calls are generated into the app
+       assembly itself (NetVue.Core's generator, see NativeExports), which
+       NativeAOT exports by default for a NativeLib=Shared root assembly. -->
+
+  <!--
+    $(NetVueWebRoot): the folder the app's Vue shell builds into (index.html,
+    assets/, …), copied to wwwroot/ next to the library on build and publish.
+
+    Collected as late as possible — after project references have built —
+    because a Vite build renames its hashed assets every time, and a wildcard
+    evaluated before it ran would list files that no longer exist. Whatever a
+    Photino host writes there at run time (plugins/, manifest.json) is skipped.
+  -->
+  <Target Name="_NetVueCollectWebFiles" DependsOnTargets="ResolveProjectReferences">
+    <ItemGroup Condition="'$(NetVueWebRoot)' != ''">
+      <_NetVueWebRootFile Include="$([MSBuild]::EnsureTrailingSlash('$(NetVueWebRoot)'))**\*"
+                          Exclude="$([MSBuild]::EnsureTrailingSlash('$(NetVueWebRoot)'))plugins\**;$([MSBuild]::EnsureTrailingSlash('$(NetVueWebRoot)'))manifest.json" />
+    </ItemGroup>
+    <ItemGroup Condition="'@(NetVuePlugin)' != ''">
+      <_NetVuePluginBundleFile Include="%(NetVuePlugin.RootDir)%(NetVuePlugin.Directory)client\dist\**\*">
+        <NetVuePluginName>%(NetVuePlugin.Filename)</NetVuePluginName>
+      </_NetVuePluginBundleFile>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_NetVueCopyWebFilesToOutput" AfterTargets="Build" DependsOnTargets="_NetVueCollectWebFiles">
+    <Copy SourceFiles="@(_NetVueWebRootFile)"
+          DestinationFiles="@(_NetVueWebRootFile->'$(OutDir)wwwroot\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_NetVuePluginBundleFile)"
+          DestinationFiles="@(_NetVuePluginBundleFile->'$(OutDir)wwwroot\plugins\%(NetVuePluginName)\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="_NetVueCopyWebFilesToPublish" AfterTargets="Publish" DependsOnTargets="_NetVueCollectWebFiles">
+    <Copy SourceFiles="@(_NetVueWebRootFile)"
+          DestinationFiles="@(_NetVueWebRootFile->'$(PublishDir)wwwroot\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_NetVuePluginBundleFile)"
+          DestinationFiles="@(_NetVuePluginBundleFile->'$(PublishDir)wwwroot\plugins\%(NetVuePluginName)\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+</Project>

@@ -1,0 +1,334 @@
+//! Generic Tauri shell for NetVue apps. See README.md.
+
+use std::ffi::c_void;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde::Deserialize;
+use tauri::http::{Request, Response};
+use tauri::{RunEvent, WebviewUrl, WebviewWindowBuilder, Wry};
+
+/// Mirrors `NetVueFfiRequest` (NetVue.Host.Tauri/NativeExports.cs).
+#[repr(C)]
+struct FfiRequest {
+    method: *const u8,
+    method_len: i32,
+    path: *const u8,
+    path_len: i32,
+    query: *const u8,
+    query_len: i32,
+    body: *const u8,
+    body_len: i32,
+    /// "Name: value\n" lines.
+    headers: *const u8,
+    headers_len: i32,
+}
+
+/// Mirrors `NetVueFfiResponse`. Every pointer is owned by the library and
+/// released with `netvue_free`.
+#[repr(C)]
+struct FfiResponse {
+    status: i32,
+    content_type: *mut u8,
+    content_type_len: i32,
+    headers: *mut u8,
+    headers_len: i32,
+    body: *mut u8,
+    body_len: i32,
+}
+
+impl Default for FfiResponse {
+    fn default() -> Self {
+        FfiResponse {
+            status: 500,
+            content_type: std::ptr::null_mut(),
+            content_type_len: 0,
+            headers: std::ptr::null_mut(),
+            headers_len: 0,
+            body: std::ptr::null_mut(),
+            body_len: 0,
+        }
+    }
+}
+
+type StartFn = unsafe extern "C" fn(*const u8, i32) -> i32;
+type WindowSpecFn = unsafe extern "C" fn(*mut *mut u8, *mut i32) -> i32;
+type HandleFn = unsafe extern "C" fn(*const FfiRequest, *mut FfiResponse) -> i32;
+type FreeFn = unsafe extern "C" fn(*mut c_void);
+type StopFn = unsafe extern "C" fn() -> i32;
+
+/// The app library and its five entry points.
+struct NetVueApp {
+    start: StartFn,
+    window_spec: WindowSpecFn,
+    handle: HandleFn,
+    free: FreeFn,
+    stop: StopFn,
+    // Kept alive for as long as the function pointers above are used.
+    _library: libloading::Library,
+}
+
+// The entry points are plain C functions over owned buffers; the .NET side is
+// thread-safe (each request is independent, shared state is synchronised).
+unsafe impl Send for NetVueApp {}
+unsafe impl Sync for NetVueApp {}
+
+impl NetVueApp {
+    fn load(path: &Path) -> Result<Self, String> {
+        unsafe {
+            let library = libloading::Library::new(path)
+                .map_err(|e| format!("cannot load {}: {e}", path.display()))?;
+            macro_rules! entry {
+                ($name:literal, $ty:ty) => {
+                    *library
+                        .get::<$ty>(concat!($name, "\0").as_bytes())
+                        .map_err(|e| format!("{} is missing {}: {e}", path.display(), $name))?
+                };
+            }
+            Ok(NetVueApp {
+                start: entry!("netvue_start", StartFn),
+                window_spec: entry!("netvue_window_spec", WindowSpecFn),
+                handle: entry!("netvue_handle", HandleFn),
+                free: entry!("netvue_free", FreeFn),
+                stop: entry!("netvue_stop", StopFn),
+                _library: library,
+            })
+        }
+    }
+
+    fn start(&self, content_root: &Path) -> Result<(), String> {
+        let root = content_root.to_string_lossy();
+        let status = unsafe { (self.start)(root.as_ptr(), root.len() as i32) };
+        if status == 0 { Ok(()) } else { Err(format!("netvue_start returned {status}")) }
+    }
+
+    fn window_spec(&self) -> WindowSpec {
+        let mut ptr: *mut u8 = std::ptr::null_mut();
+        let mut len: i32 = 0;
+        let status = unsafe { (self.window_spec)(&mut ptr, &mut len) };
+        let bytes = unsafe { self.take(ptr, len) };
+        if status != 0 {
+            return WindowSpec::default();
+        }
+        serde_json::from_slice(&bytes).unwrap_or_default()
+    }
+
+    fn handle(&self, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+        let method = request.method().as_str();
+        let path = request.uri().path();
+        let query = request.uri().query().unwrap_or("");
+        let body = request.body();
+        let mut header_lines = String::new();
+        for (name, value) in request.headers() {
+            if let Ok(value) = value.to_str() {
+                header_lines.push_str(name.as_str());
+                header_lines.push_str(": ");
+                header_lines.push_str(value);
+                header_lines.push('\n');
+            }
+        }
+
+        let ffi_request = FfiRequest {
+            method: method.as_ptr(),
+            method_len: method.len() as i32,
+            path: path.as_ptr(),
+            path_len: path.len() as i32,
+            query: query.as_ptr(),
+            query_len: query.len() as i32,
+            body: body.as_ptr(),
+            body_len: body.len() as i32,
+            headers: header_lines.as_ptr(),
+            headers_len: header_lines.len() as i32,
+        };
+        let mut ffi_response = FfiResponse::default();
+        unsafe { (self.handle)(&ffi_request, &mut ffi_response) };
+
+        let content_type = unsafe { self.take(ffi_response.content_type, ffi_response.content_type_len) };
+        let headers = unsafe { self.take(ffi_response.headers, ffi_response.headers_len) };
+        let body = unsafe { self.take(ffi_response.body, ffi_response.body_len) };
+
+        let mut builder = Response::builder().status(ffi_response.status as u16);
+        if !content_type.is_empty() {
+            builder = builder.header("Content-Type", String::from_utf8_lossy(&content_type).as_ref());
+        }
+        for line in String::from_utf8_lossy(&headers).lines() {
+            if let Some((name, value)) = line.split_once(": ") {
+                builder = builder.header(name, value);
+            }
+        }
+
+        // Nothing in the app answered, and a dev server is running: the
+        // request is for the Vue shell itself (index.html, /src/…, /@vite/…),
+        // which Vite serves fresh, with hot reload.
+        if ffi_response.status == 404 && headers.windows(17).any(|w| w == b"X-NetVue-Unrouted") {
+            if let Some(dev_server) = dev_server() {
+                return proxy_to_dev_server(&dev_server, method, path, query);
+            }
+        }
+
+        if std::env::var_os("NETVUE_LOG").is_some() {
+            println!("[netvue] {} {}{}{} -> {} ({} bytes)",
+                method, path, if query.is_empty() { "" } else { "?" }, query,
+                ffi_response.status, body.len());
+        }
+
+        builder.body(body).unwrap_or_else(|_| Response::builder().status(500).body(Vec::new()).unwrap())
+    }
+
+    fn stop(&self) {
+        unsafe { (self.stop)() };
+    }
+
+    /// Copies a library-owned buffer out and frees it.
+    unsafe fn take(&self, ptr: *mut u8, len: i32) -> Vec<u8> {
+        if ptr.is_null() {
+            return Vec::new();
+        }
+        let bytes = std::slice::from_raw_parts(ptr, len.max(0) as usize).to_vec();
+        (self.free)(ptr as *mut c_void);
+        bytes
+    }
+}
+
+/// `NETVUE_DEV_SERVER` (e.g. http://localhost:5173), when the Vue shell is
+/// being developed with `npm run dev`.
+fn dev_server() -> Option<String> {
+    std::env::var("NETVUE_DEV_SERVER").ok().filter(|s| !s.is_empty())
+}
+
+fn proxy_to_dev_server(dev_server: &str, method: &str, path: &str, query: &str) -> Response<Vec<u8>> {
+    let url = format!("{}{}{}{}", dev_server.trim_end_matches('/'), path, if query.is_empty() { "" } else { "?" }, query);
+    let result = ureq::request(method, &url).call();
+    let response = match result {
+        Ok(response) | Err(ureq::Error::Status(_, response)) => response,
+        Err(error) => {
+            eprintln!("[netvue] dev server {url}: {error}");
+            return Response::builder().status(502).body(Vec::new()).unwrap();
+        }
+    };
+
+    let status = response.status();
+    let content_type = response.header("Content-Type").map(str::to_owned);
+    let mut body = Vec::new();
+    let _ = std::io::Read::read_to_end(&mut response.into_reader(), &mut body);
+    if std::env::var_os("NETVUE_LOG").is_some() {
+        println!("[netvue] {method} {path} -> dev server {status} ({} bytes)", body.len());
+    }
+
+    let mut builder = Response::builder().status(status).header("Cache-Control", "no-store");
+    if let Some(content_type) = content_type {
+        builder = builder.header("Content-Type", content_type);
+    }
+    builder.body(body).unwrap_or_else(|_| Response::builder().status(500).body(Vec::new()).unwrap())
+}
+
+/// NetVue.Host's WindowSpec, as `netvue_window_spec` serializes it (camelCase).
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct WindowSpec {
+    title: Option<String>,
+    width: Option<f64>,
+    height: Option<f64>,
+    fullscreen: bool,
+    chromeless: bool,
+    resizable: Option<bool>,
+    topmost: bool,
+    centered: Option<bool>,
+    left: Option<f64>,
+    top: Option<f64>,
+}
+
+/// Where the app's files live: `NETVUE_CONTENT_ROOT`, else the executable's folder.
+fn content_root() -> PathBuf {
+    if let Some(root) = std::env::var_os("NETVUE_CONTENT_ROOT") {
+        return PathBuf::from(root);
+    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn library_file_name(name: &str) -> String {
+    if cfg!(target_os = "windows") {
+        format!("{name}.dll")
+    } else if cfg!(target_os = "macos") || cfg!(target_os = "ios") {
+        format!("{name}.dylib")
+    } else if cfg!(target_os = "android") {
+        format!("lib{name}.so")
+    } else {
+        format!("{name}.so")
+    }
+}
+
+/// The URL the window opens. Windows (WebView2) and Android only accept
+/// http(s) origins for custom protocols, so Tauri serves `netvue://` there as
+/// `http://netvue.localhost/`; elsewhere the scheme is used as is.
+fn start_url() -> WebviewUrl {
+    let url = if cfg!(any(target_os = "windows", target_os = "android")) {
+        "http://netvue.localhost/index.html"
+    } else {
+        "netvue://localhost/index.html"
+    };
+    WebviewUrl::CustomProtocol(url.parse().expect("valid start URL"))
+}
+
+/// Runs the app. `library_name` is the NativeAOT library's name without
+/// extension — the .NET app project's assembly name.
+pub fn run(context: tauri::Context<Wry>, library_name: &str) -> ! {
+    let root = content_root();
+    let library_path = root.join(library_file_name(library_name));
+    let app = match NetVueApp::load(&library_path) {
+        Ok(app) => Arc::new(app),
+        Err(error) => fail(&error),
+    };
+    if let Err(error) = app.start(&root) {
+        fail(&error);
+    }
+
+    let protocol_app = app.clone();
+    let setup_app = app.clone();
+    let exit_app = app.clone();
+
+    let built = tauri::Builder::default()
+        .register_asynchronous_uri_scheme_protocol("netvue", move |_ctx, request, responder| {
+            // Off the WebView's thread: a plugin endpoint may take its time.
+            let app = protocol_app.clone();
+            std::thread::spawn(move || responder.respond(app.handle(&request)));
+        })
+        .setup(move |handle| {
+            let spec = setup_app.window_spec();
+            let mut window = WebviewWindowBuilder::new(handle, "main", start_url())
+                .title(spec.title.as_deref().unwrap_or("NetVue App"))
+                .inner_size(spec.width.unwrap_or(1024.0), spec.height.unwrap_or(720.0))
+                .resizable(spec.resizable.unwrap_or(true))
+                .fullscreen(spec.fullscreen)
+                .decorations(!spec.chromeless)
+                .always_on_top(spec.topmost);
+            window = match (spec.left, spec.top) {
+                (Some(left), Some(top)) => window.position(left, top),
+                _ if spec.centered.unwrap_or(true) => window.center(),
+                _ => window,
+            };
+            window.build()?;
+            Ok(())
+        })
+        .build(context);
+
+    match built {
+        Ok(tauri_app) => {
+            tauri_app.run(move |_handle, event| {
+                if let RunEvent::Exit = event {
+                    exit_app.stop();
+                }
+            });
+            std::process::exit(0);
+        }
+        Err(error) => fail(&format!("Tauri failed to start: {error}")),
+    }
+}
+
+fn fail(message: &str) -> ! {
+    eprintln!("[netvue] {message}");
+    std::process::exit(1);
+}

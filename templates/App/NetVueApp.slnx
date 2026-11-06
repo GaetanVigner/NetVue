@@ -1,5 +1,8 @@
 <Solution>
   <Project Path="NetVueApp.App/NetVueApp.App.csproj" />
+<!--#if (tauri) -->
+  <Project Path="NetVueApp.App.Tauri/NetVueApp.App.Tauri.csproj" />
+<!--#endif -->
   <Project Path="NetVueApp.Client/NetVueApp.Client.esproj">
     <Build />
     <Deploy />

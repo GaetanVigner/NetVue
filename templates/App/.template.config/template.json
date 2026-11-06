@@ -1,7 +1,11 @@
 {
   "$schema": "http://json.schemastore.org/template",
   "author": "NetVueTemplate",
-  "classifications": ["Desktop", "Vue", "Plugins"],
+  "classifications": [
+    "Desktop",
+    "Vue",
+    "Plugins"
+  ],
   "identity": "NetVueTemplate.App",
   "name": "NetVue Modular App (Photino + Vue plugin host)",
   "shortName": "netvue-app",
@@ -23,12 +27,93 @@
             "**/.vs/**",
             ".template.config/**"
           ]
+        },
+        {
+          "condition": "(!tauri)",
+          "exclude": [
+            "NetVueApp.App.Tauri/**",
+            "NetVueApp.Tauri/**"
+          ]
         }
       ]
     }
   ],
   "primaryOutputs": [
-    { "path": "NetVueApp.App/NetVueApp.App.csproj" },
-    { "path": "NetVueApp.Client/NetVueApp.Client.esproj" }
-  ]
+    {
+      "path": "NetVueApp.App/NetVueApp.App.csproj"
+    },
+    {
+      "path": "NetVueApp.Client/NetVueApp.Client.esproj"
+    },
+    {
+      "condition": "(tauri)",
+      "path": "NetVueApp.App.Tauri/NetVueApp.App.Tauri.csproj"
+    }
+  ],
+  "symbols": {
+    "tauri": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "description": "Also generate the Tauri flavour: the app as a NativeAOT library (NetVueApp.App.Tauri) plus its Tauri shell (NetVueApp.Tauri). Needs Rust to build."
+    },
+    "crateName": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "crateForm",
+      "replaces": "crate-name-placeholder",
+      "description": "Cargo package name / bundle identifier suffix derived from the app name."
+    }
+  },
+  "forms": {
+    "crateForm": {
+      "identifier": "chain",
+      "steps": [
+        "lowerCaseForm",
+        "crateSafeForm",
+        "shellSuffixForm"
+      ]
+    },
+    "lowerCaseForm": {
+      "identifier": "lowerCase"
+    },
+    "crateSafeForm": {
+      "identifier": "replace",
+      "pattern": "[^a-z0-9]+",
+      "replacement": "-"
+    },
+    "shellSuffixForm": {
+      "identifier": "replace",
+      "pattern": "$",
+      "replacement": "-shell"
+    }
+  },
+  "SpecialCustomOperations": {
+    "**/*.slnx": {
+      "operations": [
+        {
+          "type": "conditional",
+          "configuration": {
+            "actionableIf": [
+              "<!--#if"
+            ],
+            "actionableElse": [
+              "#else",
+              "<!--#else"
+            ],
+            "actionableElseif": [
+              "#elseif",
+              "<!--#elseif"
+            ],
+            "endif": [
+              "#endif",
+              "<!--#endif"
+            ],
+            "trim": true,
+            "wholeLine": true
+          }
+        }
+      ]
+    }
+  }
 }

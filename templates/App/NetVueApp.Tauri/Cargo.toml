@@ -1,0 +1,19 @@
+[package]
+name = "crate-name-placeholder"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+# The generic NetVue shell. Pin a tag or rev for reproducible builds.
+netvue-shell = { git = "https://github.com/GaetanVigner/NetVue", branch = "main" }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

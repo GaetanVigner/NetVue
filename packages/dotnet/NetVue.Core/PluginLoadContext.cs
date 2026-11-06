@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.Loader;
 
@@ -33,6 +34,7 @@ internal sealed class PluginLoadContext : AssemblyLoadContext
         _resolver = new AssemblyDependencyResolver(pluginAssemblyPath);
     }
 
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Dynamic plugin loading is JIT-only; a NativeAOT host composes plugins statically (StaticPluginCatalog).")]
     protected override Assembly? Load(AssemblyName assemblyName)
     {
         var alreadyLoadedInDefault = Default.Assemblies.Any(a => a.GetName().Name == assemblyName.Name);
@@ -46,8 +48,48 @@ internal sealed class PluginLoadContext : AssemblyLoadContext
             return null;
         }
 
+        // Another PLUGIN's assembly — a child (StorageNotes) compiled against
+        // its parent (Storage) with Private="false", exactly as RequiredPlugins
+        // intends. Without this the child's own context has no copy and the
+        // first call into the parent's types fails with "Could not load file
+        // or assembly"; with a copy it would get a second, type-incompatible
+        // Storage whose registries the host never sees. Reusing the instance
+        // the parent's context already loaded is the plugin-to-plugin version
+        // of the Default-context rule above.
+        //
+        // Discovery loads every plugin's main assembly before any plugin code
+        // runs (PluginLoader.Discover, then InitializeAsync), so the parent is
+        // there by the time a child first touches it. A collectible context
+        // may reference another collectible context; the parent then stays
+        // alive for as long as the child does.
+        if (FindInSiblingPlugin(assemblyName) is { } shared)
+        {
+            return shared;
+        }
+
         var assemblyPath = _resolver.ResolveAssemblyToPath(assemblyName);
         return assemblyPath is not null ? LoadFromAssemblyPath(assemblyPath) : null;
+    }
+
+    private Assembly? FindInSiblingPlugin(AssemblyName assemblyName)
+    {
+        foreach (var context in All)
+        {
+            if (context is not PluginLoadContext sibling || ReferenceEquals(sibling, this))
+            {
+                continue;
+            }
+
+            foreach (var assembly in sibling.Assemblies)
+            {
+                if (string.Equals(assembly.GetName().Name, assemblyName.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return assembly;
+                }
+            }
+        }
+
+        return null;
     }
 
     protected override nint LoadUnmanagedDll(string unmanagedDllName)

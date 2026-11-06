@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<!-- Runs inside a NativeAOT library under NetVue.Host.Tauri, so the
+		     trimming and AOT analyzers are on: a warning here is a run-time
+		     failure on a phone. -->
+		<IsAotCompatible>true</IsAotCompatible>
+		<!-- WindowConfigLoader's `configuration.Bind(spec)`, reflection-free.
+		     Moved here from NetVue.Host with the loader; see
+		     NetVue.Benchmarks/README.md's WindowConfigLoaderBenchmarks. -->
+		<EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
+	</PropertyGroup>
+
+	<PropertyGroup>
+		<PackageId>NetVue.Engine</PackageId>
+		<Version>0.1.0</Version>
+		<Description>The transport-independent core of a NetVue host: plugin discovery (from a plugins folder or compiled in), activation, the manifest, the built-in endpoints and the plugin-API router, behind one HandleAsync(request) call. NetVue.Host puts it behind Kestrel and Photino, NetVue.Host.Tauri behind a Tauri custom protocol.</Description>
+		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+		<PackageOutputPath>$(MSBuildThisFileDirectory)..\..\..\artifacts\nuget</PackageOutputPath>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="NetVue.Core" Version="0.10.0" />
+		<PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
+		<PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.0" />
+		<PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- The types that moved here from NetVue.Host kept their namespace and
+		     their tests; these let those tests (and the benchmarks) keep reaching
+		     the same internals. -->
+		<InternalsVisibleTo Include="NetVue.Host" />
+		<InternalsVisibleTo Include="NetVue.Host.Tauri" />
+		<InternalsVisibleTo Include="NetVue.Host.Tests" />
+		<InternalsVisibleTo Include="NetVue.Engine.Tests" />
+		<InternalsVisibleTo Include="NetVue.Benchmarks" />
+	</ItemGroup>
+
+</Project>

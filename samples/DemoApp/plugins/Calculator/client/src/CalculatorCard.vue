@@ -80,7 +80,9 @@ async function calculate() {
       </div>
 
       <p v-if="error" class="mt-3 text-sm text-red-600">{{ error }}</p>
-      <p v-if="result !== null" class="mt-4 text-3xl font-semibold text-surface-900">{{ result }}</p>
+      <!-- No colour class: the card is dark, so inherit its text colour like the
+           title does (text-surface-900 here was the card's own background). -->
+      <p v-if="result !== null" class="mt-4 text-3xl font-semibold">{{ result }}</p>
     </template>
   </Card>
 </template>

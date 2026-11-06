@@ -1,0 +1,23 @@
+package netvue:plugin@0.1.0;
+
+/// What a NetVue plugin compiled to WebAssembly exports — the same two things
+/// the engine asks of any IAppModule: who it is, and to answer /api/{plugin}/….
+interface handler {
+    record request {
+        method: string,
+        sub-path: string,
+        query: list<tuple<string, string>>,
+        body: list<u8>,
+    }
+
+    /// {"name":…,"clientEntryScript":…,"routes":[…],"requiredPlugins":[…]} as JSON.
+    describe: func() -> string;
+
+    /// The JSON response body, or none for 404 — same contract as
+    /// IAppModule.HandleApiRequestAsync returning null.
+    handle: func(req: request) -> option<list<u8>>;
+}
+
+world plugin {
+    export handler;
+}

@@ -47,6 +47,35 @@ then run `npm run dev` inside `NetVueApp.Client` alongside
 auto-detecting Debug config and expecting a Vite dev server to already be
 running would break plain `dotnet run` if you hadn't separately started one.)
 
+## Running it on Tauri (`--tauri`)
+
+Scaffolded with `dotnet new netvue-app -n NetVueApp --tauri`, the solution also
+holds the Tauri flavour of the same app — no Photino, no Kestrel, no .NET
+runtime to install; the WebView is the platform's own:
+
+- **NetVueApp.App.Tauri** — the app as a NativeAOT shared library. Plugins are
+  listed with `<NetVuePlugin Include="..pluginsXX.csproj" />` (NativeAOT
+  cannot load them from `plugins/` at run time); `TauriApp.cs` holds the
+  options, the counterpart of `Program.Main`.
+- **NetVueApp.Tauri** — the Tauri project. `src/main.rs` is one call to the
+  generic `netvue_shell` crate; nothing app-specific is written in Rust.
+
+Needs Rust (`rustup`) besides the .NET SDK.
+
+```bash
+dotnet publish NetVueApp.App.Tauri -c Release -r win-x64 -o publish/tauri-app
+cargo build --release --manifest-path NetVueApp.Tauri/Cargo.toml
+# run: copy NetVueApp.Tauri/target/release/<name>.exe into publish/tauri-app, or
+#      set NETVUE_CONTENT_ROOT=publish/tauri-app
+# installer (NSIS, installs WebView2 if missing):
+#      cd NetVueApp.Tauri && npx @tauri-apps/cli build --config tauri.bundle.conf.json
+```
+
+`NETVUE_DEV_SERVER=http://localhost:5173` (with `npm run dev` in the client)
+serves the Vue shell from Vite with hot reload; `NETVUE_LOG=1` logs requests.
+`Cargo.toml` takes `netvue-shell` from the NetVue GitHub repository — pin a
+tag or rev for reproducible builds.
+
 ## Window configuration
 
 `Window.json` (next to `Program.cs`, copied to the output directory

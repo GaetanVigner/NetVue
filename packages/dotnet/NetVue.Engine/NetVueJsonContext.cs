@@ -12,17 +12,25 @@ namespace NetVue.Host;
 /// modest, since discovery serializes manifest.json on every plugin scan and
 /// the shell polls /startup-status repeatedly during it.
 ///
+/// Now also every response NetVueEngine writes for itself — under NativeAOT
+/// there is no reflection fallback for these, so each one must be listed.
+///
 /// Deliberately NOT used for a plugin's own API response
-/// (NetVueHost.DispatchToPluginAsync's `Results.Json(result, JsonOptions)`):
-/// that payload's type is whatever object a plugin's handler returned,
-/// unknowable here at compile time, so it has to go through the reflection
-/// fallback regardless — see NetVueHost.JsonOptions, which combines this
-/// context with that fallback so both cases share one options instance.
+/// (the /api/{plugin}/… route): that payload's type is whatever object a
+/// plugin's handler returned, unknowable here at compile time — see
+/// NetVue.Engine.EngineJson for how it is written instead (System.Text.Json
+/// reflection under the JIT, NetVue.Core.NetVueJson under NativeAOT).
 /// </summary>
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(PluginManifest))]
 [JsonSerializable(typeof(PluginSettingsManifest))]
 [JsonSerializable(typeof(PluginHealthReport[]))]
 [JsonSerializable(typeof(StartupStatus))]
 [JsonSerializable(typeof(BackgroundServiceReport[]))]
+[JsonSerializable(typeof(PluginActivationReport[]))]
+[JsonSerializable(typeof(PluginActivationImpact))]
+[JsonSerializable(typeof(PluginActivationChange))]
+[JsonSerializable(typeof(NetVue.Engine.ActivationChangeResult))]
+[JsonSerializable(typeof(NetVue.Engine.ProblemDetails))]
+[JsonSerializable(typeof(WindowSpec))]
 internal sealed partial class NetVueJsonContext : JsonSerializerContext;
