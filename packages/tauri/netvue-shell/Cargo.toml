@@ -1,0 +1,15 @@
+[package]
+name = "netvue-shell"
+version = "0.1.0"
+edition = "2021"
+description = "Generic Tauri shell for NetVue apps: loads the app's NativeAOT library in-process and serves netvue:// from it."
+license = "MIT"
+publish = false
+
+[dependencies]
+tauri = { version = "2", features = [] }
+libloading = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Only used under NETVUE_DEV_SERVER, to relay the Vue shell's files from Vite.
+ureq = { version = "2", default-features = false }

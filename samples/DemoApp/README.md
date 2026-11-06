@@ -122,6 +122,64 @@ NetVueTemplate.Demo.App`. (This part isn't automated — auto-detecting Debug
 config and expecting a Vite dev server to already be running would break
 plain `dotnet run` if you hadn't separately started one.)
 
+## Running it in Tauri (NativeAOT)
+
+The same app also runs on [Tauri](https://tauri.app) instead of Photino +
+Kestrel, with **no change to any plugin**:
+
+- **NetVueTemplate.Demo.App.Tauri** — the app as a NativeAOT shared library.
+  Plugins are listed with `<NetVuePlugin Include="…" />` (the build-time
+  version of dropping a folder into `plugins/`); `TauriApp.cs` is the
+  `[NetVueTauriApp]` method standing in for `Program.Main`.
+- **NetVueTemplate.Demo.Tauri** — the Tauri project: `src/main.rs` is one
+  call to the generic `netvue_shell::run`, `tauri.conf.json` names the app
+  and its icons. Nothing app-specific in Rust.
+
+Needs the Rust toolchain (`rustup`) and, on Windows, the MSVC build tools
+NativeAOT already requires.
+
+```bash
+# 1. The app + plugins + NetVue, as one NativeAOT library (+ wwwroot, Window.json)
+dotnet publish NetVueTemplate.Demo.App.Tauri -c Release -r win-x64 -o publish/tauri-app
+
+# 2. The shell
+cargo build --release --manifest-path NetVueTemplate.Demo.Tauri/Cargo.toml
+
+# 3. Run it from the published folder (NETVUE_LOG=1 prints every request)
+cp NetVueTemplate.Demo.Tauri/target/release/netvue-demo.exe publish/tauri-app/
+publish/tauri-app/netvue-demo.exe
+```
+
+For an installer, after step 1:
+
+```bash
+cd NetVueTemplate.Demo.Tauri
+npx @tauri-apps/cli build --config tauri.bundle.conf.json
+```
+
+That makes an NSIS setup bundling `publish/tauri-app`, which installs WebView2
+on a machine that lacks it (`webviewInstallMode`). The bundle resources live
+in `tauri.bundle.conf.json` rather than `tauri.conf.json` so that a plain
+`cargo build` still works before the .NET side has been published.
+
+**Developing the Vue shell** with hot reload: run `npm run dev` in
+`NetVueTemplate.Demo.Client`, then start the shell with
+`NETVUE_DEV_SERVER=http://localhost:5173`. The window still loads
+`netvue://`; the engine answers its routes and plugin bundles, and the shell
+relays everything else (index.html, `/src/…`, `/@vite/…`) from Vite.
+
+What differs from the Photino host, and why:
+
+- **No server.** The window loads `netvue://localhost/index.html`
+  (`http://netvue.localhost/` on Windows/Android) and every request goes
+  in-process to the same `NetVueEngine` the Photino host uses. Same routes,
+  same JSON, same manifest — the Vue shell cannot tell the difference.
+- **Plugins are compiled in**, not loaded from `plugins/` at run time:
+  NativeAOT cannot load an assembly from disk. Activation, `RequiredPlugins`,
+  `InitializeAsync`, settings and health behave exactly as before.
+- **Nothing is written next to the app** — `manifest.json` is served from
+  memory, so the app can live in a read-only install folder.
+
 ## Adding a plugin
 
 It **must** end up directly under `plugins/<name>/` — that's the one hard

@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!--
+	  The same app for the Tauri shell (../NetVueApp.Tauri) instead of Photino +
+	  Kestrel: the app, its plugins and NetVue compile into ONE NativeAOT library
+	  the shell loads in-process. Plugins are listed below rather than discovered
+	  in plugins/ at run time — NativeAOT cannot load assemblies from disk.
+
+	    dotnet publish NetVueApp.App.Tauri -c Release -r win-x64 -o publish/tauri-app
+	-->
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<!-- Set here, not left to NetVue.Host.Tauri's props: restore must see
+		     PublishAot to fetch the AOT compiler, before package props exist. -->
+		<PublishAot>true</PublishAot>
+		<NativeLib>Shared</NativeLib>
+		<!-- The Vue shell's build output, copied next to the library. -->
+		<NetVueWebRoot>..\NetVueApp.App\wwwroot</NetVueWebRoot>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="NetVue.Host.Tauri" Version="0.1.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- One line per plugin, e.g.:
+		<NetVuePlugin Include="..\plugins\Reports\Reports.csproj" />
+		-->
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\NetVueApp.Client\NetVueApp.Client.esproj" ReferenceOutputAssembly="false" />
+		<Content Include="..\NetVueApp.App\Window.json" Link="Window.json"
+		         CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+	</ItemGroup>
+
+</Project>

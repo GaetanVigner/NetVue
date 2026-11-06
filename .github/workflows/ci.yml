@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   nuget-packages:
-    name: NuGet packages (NetVue.Core / NetVue.Host)
+    name: NuGet packages (NetVue.Core / Engine / Host / Host.Tauri)
     runs-on: windows-latest
     permissions:
       contents: read
@@ -30,7 +30,16 @@ jobs:
       # Host references Core via PackageReference (not ProjectReference), resolved
       # from a local feed — same as local dev, see packages/dotnet/README.md.
       - name: Build + pack NetVue.Core
+        # Also builds NetVue.Core.Generators, which ships inside this package.
         run: dotnet build packages/dotnet/NetVue.Core -c Release
+
+      # The transport-independent engine (Core -> Engine -> Host / Host.Tauri,
+      # each consuming the previous one from the local feed).
+      - name: Build + pack NetVue.Engine
+        run: dotnet build packages/dotnet/NetVue.Engine -c Release
+
+      - name: Build + pack NetVue.Host.Tauri
+        run: dotnet build packages/dotnet/NetVue.Host.Tauri -c Release
 
       # No "dotnet nuget add source" for the local feed any more: NuGet.config at
       # the repository root declares it, with a RELATIVE path. The old step wrote
@@ -87,6 +96,7 @@ jobs:
         # failure mode is a blank window and no exception anywhere.
         run: |
           dotnet test packages/dotnet/NetVue.Core.Tests -c Release
+          dotnet test packages/dotnet/NetVue.Engine.Tests -c Release
           dotnet test packages/dotnet/NetVue.Host.Tests -c Release
 
       - uses: actions/upload-artifact@v4
@@ -94,6 +104,31 @@ jobs:
           name: nuget-packages
           path: artifacts/nuget/*.nupkg
           if-no-files-found: error
+
+  tauri-shell:
+    # The generic Rust shell NetVue.Host.Tauri apps run in. Built on its own:
+    # it has no app in it, so a compile failure here is a shell regression,
+    # not an app's. (Running an app needs a NativeAOT publish plus this; see
+    # samples/DemoApp/README.md.)
+    name: Tauri shell (netvue-shell)
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/tauri/netvue-shell
+
+      - name: Build + clippy
+        run: |
+          cargo build --manifest-path packages/tauri/netvue-shell/Cargo.toml
+          cargo clippy --manifest-path packages/tauri/netvue-shell/Cargo.toml -- -D warnings
 
   npm-packages:
     name: npm packages (@GaetanVigner/client / @GaetanVigner/plugin-sdk)

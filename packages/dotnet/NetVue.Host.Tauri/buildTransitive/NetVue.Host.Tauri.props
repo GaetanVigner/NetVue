@@ -1,0 +1,31 @@
+<Project>
+  <!--
+    Defaults for an app project referencing NetVue.Host.Tauri, applied only
+    when the project has not set them itself.
+
+    NOT here, on purpose: PublishAot and NativeLib. Restore decides whether to
+    fetch the NativeAOT compiler, and the very first restore evaluates the
+    project before this file is imported (it comes from the package being
+    restored) — so set there, a clean publish silently produces a JIT build.
+    The app project sets them itself:
+      <PublishAot>true</PublishAot>
+      <NativeLib>Shared</NativeLib>
+  -->
+  <PropertyGroup>
+    <OutputType Condition="'$(OutputType)' == ''">Library</OutputType>
+    <!-- NetVue.Core's generator registers every referenced IAppModule in
+         StaticPluginCatalog — the build-time replacement for scanning plugins/. -->
+    <NetVueStaticPlugins Condition="'$(NetVueStaticPlugins)' == ''">true</NetVueStaticPlugins>
+    <!-- Plugins write anonymous objects and read private records; NetVueJson
+         handles both reflectively, which only needs the metadata kept (see the
+         TrimmerRootAssembly items in the .targets). Plugin JSON never goes
+         through System.Text.Json's reflection path under NativeAOT. -->
+    <JsonSerializerIsReflectionEnabledByDefault Condition="'$(JsonSerializerIsReflectionEnabledByDefault)' == ''">false</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- What ships is what the shell loads: no symbol files next to it (the
+         NativeAOT .pdb alone is ~20 MB). Set CopyOutputSymbolsToPublishDirectory
+         to true (and AllowedReferenceRelatedFileExtensions to .pdb) to keep them
+         for crash analysis. -->
+    <CopyOutputSymbolsToPublishDirectory Condition="'$(CopyOutputSymbolsToPublishDirectory)' == ''">false</CopyOutputSymbolsToPublishDirectory>
+    <AllowedReferenceRelatedFileExtensions Condition="'$(AllowedReferenceRelatedFileExtensions)' == ''">-</AllowedReferenceRelatedFileExtensions>
+  </PropertyGroup>
+</Project>

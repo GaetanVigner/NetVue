@@ -16,3 +16,6 @@ tools/verdaccio/htpasswd
 # transcribed into packages/dotnet/NetVue.Benchmarks/README.md, which is
 # reviewable; a report from one laptop is not.
 BenchmarkDotNet.Artifacts/
+
+# The Tauri sample's NativeAOT publish output (samples/DemoApp/README.md)
+samples/DemoApp/publish/

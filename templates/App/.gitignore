@@ -13,3 +13,8 @@ node_modules/
 plugins/*/bin/
 plugins/*/client/dist/
 plugins/*/client/node_modules/
+
+# Tauri flavour (--tauri)
+publish/
+NetVueApp.Tauri/target/
+NetVueApp.Tauri/gen/

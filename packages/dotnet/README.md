@@ -6,13 +6,42 @@
   (`StartupProgress`), and the plugin-API dispatch mechanism
   (`IPluginApiBuilder`/`PluginApiBuilder`, `[PluginApi]`). Referenced by both
   a NetVue host app and every one of its plugins.
-- **NetVue.Host** — the Photino + Kestrel host itself (`NetVueHost.Run(...)`):
-  plugin discovery, manifest writing, the `/startup-status` and
-  `/api/{plugin}/{*subPath}` endpoints, window creation. Referenced only by
-  the host app project (`netvue-app`'s `*.App` project).
+  It also ships **NetVue.Core.Generators** (in `analyzers/`), a source
+  generator every project referencing NetVue.Core gets for free: it writes
+  each plugin's `[PluginApi]` bindings and JSON collection shapes at compile
+  time, and — in a project setting `<NetVueStaticPlugins>true</NetVueStaticPlugins>`
+  — the list of plugins compiled into the app (`StaticPluginCatalog`). That is
+  what lets the same plugin code run under NativeAOT. `NetVueJson` is the
+  AOT-safe JSON used for plugin payloads there.
+- **NetVue.Engine** — everything an app *does*, with the transport taken out:
+  plugin discovery (from a `plugins/` folder or compiled in), activation, the
+  manifest, the built-in endpoints (`/startup-status`, `/plugin-activation`,
+  `/plugin-health`, `/plugin-settings`, `/background-services`, `/launch`)
+  and the plugin API (`/api/{plugin}/{*subPath}`), all behind one
+  `NetVueEngine.HandleAsync(NetVueRequest)`. App routes that should work on
+  every transport go through `ConfigureRoutes` (`INetVueRouteBuilder`).
+  NativeAOT-compatible (`IsAotCompatible`).
+- **NetVue.Host** — the Photino + Kestrel transport (`NetVueHost.Run(...)`):
+  serves the shell's static files, hands every other request to the engine,
+  opens the window. Unchanged API for existing apps (`ConfigureApi` still
+  takes the ASP.NET Core `WebApplication`). Referenced only by the host app
+  project (`netvue-app`'s `*.App` project).
+- **NetVue.Host.Tauri** — the Tauri transport: the app, its plugins and NetVue
+  compile into one NativeAOT shared library that the generic Rust shell
+  ([`packages/tauri/netvue-shell`](../tauri/netvue-shell)) loads in-process
+  and calls through five C functions (generated into the app assembly) for
+  every `netvue://` request. No Kestrel, no port, no .NET runtime to install.
+  Plugins are listed with `<NetVuePlugin Include="…" />`; the app's options
+  come from one `[NetVueTauriApp]` method. See
+  [`samples/DemoApp`](../../samples/DemoApp/README.md#running-it-in-tauri-nativeaot).
 
-Both build as NuGet packages (`GeneratePackageOnBuild`), output to
-`../../artifacts/nuget` (gitignored).
+All build as NuGet packages (`GeneratePackageOnBuild`), output to
+`../../artifacts/nuget` (gitignored), in dependency order: Core → Engine →
+Host / Host.Tauri, each consuming the previous one from that local feed.
+
+No access to the private `photino-enhanced` feed? `-p:NetVueUpstreamPhotino=true`
+builds NetVue.Host against upstream Photino.NET instead — fine for local
+development, never for a release (it lacks the fork's Windows heap fix).
 
 ## Tests
 

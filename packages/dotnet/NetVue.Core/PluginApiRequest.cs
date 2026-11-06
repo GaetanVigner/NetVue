@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 
@@ -83,13 +85,41 @@ public sealed class PluginApiRequest
     /// the host's path; falls back to the string overload for a request built
     /// from text (tests, the factories below).
     /// </summary>
-    public T? ReadJson<T>()
+    public T? ReadJson<[DynamicallyAccessedMembers(NetVueJson.Members)] T>()
     {
         if (!HasBody)
         {
             return default;
         }
 
+        // NativeAOT: System.Text.Json's reflection serializer cannot build
+        // the generic converters a plugin's private record needs (see
+        // NetVueJson's doc comment for the measured failure). Same contract
+        // either way — case-insensitive names, default on malformed input.
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            try
+            {
+                return _bodyText is null
+                    ? NetVueJson.Deserialize<T>(_bodyUtf8.Span)
+                    : string.IsNullOrWhiteSpace(_bodyText) ? default : NetVueJson.Deserialize<T>(_bodyText);
+            }
+            catch (Exception e) when (e is JsonException or FormatException or InvalidOperationException
+                or OverflowException or ArgumentException or InvalidCastException)
+            {
+                return default;
+            }
+        }
+
+        return DeserializeWithSystemTextJson<T>();
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "JIT path only; under NativeAOT ReadJson takes NetVueJson instead.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050",
+        Justification = "JIT path only; under NativeAOT ReadJson takes NetVueJson instead.")]
+    private T? DeserializeWithSystemTextJson<T>()
+    {
         try
         {
             return _bodyText is null

@@ -1,0 +1,62 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!--
+	  The same demo app as NetVueTemplate.Demo.App, built for the Tauri shell
+	  (../NetVueTemplate.Demo.Tauri) instead of Photino + Kestrel: the app, its
+	  plugins and NetVue compile into ONE NativeAOT library the shell loads
+	  in-process. NetVue.Host.Tauri's build props make this project a shared
+	  NativeAOT library with static plugin composition; nothing here repeats it.
+
+	  Publish (needs a runtime identifier, as any NativeAOT build does):
+	    dotnet publish -c Release -r win-x64 -o ../publish/tauri-app
+	  then build/run the shell — see ../README.md.
+	-->
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<!-- A NativeAOT shared library: what the Tauri shell loads. Set here, not
+		     left to NetVue.Host.Tauri's props — restore must see PublishAot to
+		     fetch the AOT compiler, and runs before package props are imported. -->
+		<PublishAot>true</PublishAot>
+		<NativeLib>Shared</NativeLib>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="NetVue.Host.Tauri" Version="0.1.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- Installing a plugin = listing it here (the static counterpart of
+		     dropping its folder into plugins/). Compiled in, metadata kept for
+		     NativeAOT, and its client/dist copied to wwwroot/plugins/{name}. -->
+		<NetVuePlugin Include="..\plugins\Calculator\Calculator.csproj" />
+		<NetVuePlugin Include="..\plugins\GifViewer\GifViewer.csproj" />
+		<NetVuePlugin Include="..\plugins\Showcase\Showcase.csproj" />
+		<NetVuePlugin Include="..\plugins\VideoPlayer\VideoPlayer.csproj" />
+		<NetVuePlugin Include="..\plugins\VoxelGame\VoxelGame.csproj" />
+		<NetVuePlugin Include="..\plugins\Weather\Weather.csproj" />
+		<NetVuePlugin Include="..\plugins\Storage\Storage.csproj" />
+		<NetVuePlugin Include="..\plugins\StorageCloud\StorageCloud.csproj" />
+		<NetVuePlugin Include="..\plugins\StorageNotes\StorageNotes.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- The shell's own build: the Vue client builds into
+		     NetVueTemplate.Demo.App/wwwroot, shared by both hosts. -->
+		<ProjectReference Include="..\NetVueTemplate.Demo.Client\NetVueTemplate.Demo.Client.esproj" ReferenceOutputAssembly="false" />
+	</ItemGroup>
+
+	<PropertyGroup>
+		<!-- That wwwroot is the shell: copied next to the library on build and
+		     publish, collected after the client has built (its asset names change
+		     every build) — see NetVue.Host.Tauri.targets. -->
+		<NetVueWebRoot>..\NetVueTemplate.Demo.App\wwwroot</NetVueWebRoot>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<Content Include="..\NetVueTemplate.Demo.App\Window.json" Link="Window.json"
+		         CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+	</ItemGroup>
+
+</Project>

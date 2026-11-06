@@ -11,6 +11,7 @@
     <Project Path="plugins/Storage/Storage.csproj" />
   </Folder>
   <Project Path="NetVueTemplate.Demo.App/NetVueTemplate.Demo.App.csproj" />
+  <Project Path="NetVueTemplate.Demo.App.Tauri/NetVueTemplate.Demo.App.Tauri.csproj" />
   <Project Path="NetVueTemplate.Demo.Client/NetVueTemplate.Demo.Client.esproj">
     <Build />
     <Deploy />

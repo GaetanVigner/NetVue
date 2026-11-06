@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<IsPackable>false</IsPackable>
+		<!-- The generator registers every IAppModule in the referenced
+		     assemblies (NetVue.Engine.Tests.StaticPlugin) — the static
+		     composition a NativeAOT host uses. -->
+		<NetVueStaticPlugins>true</NetVueStaticPlugins>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+		<PackageReference Include="xunit" Version="2.9.3" />
+		<PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Using Include="Xunit" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\NetVue.Engine\NetVue.Engine.csproj" />
+		<ProjectReference Include="..\NetVue.Engine.Tests.StaticPlugin\NetVue.Engine.Tests.StaticPlugin.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- NetVue.Core.Tests' dispatch suite, compiled again HERE, where the
+		     NetVue.Core package's source generator is active: the same
+		     assertions then run through the generated [PluginApi] bindings
+		     instead of the reflection scan they exercise over there. -->
+		<Compile Include="..\NetVue.Core.Tests\TestModules.cs" Link="Linked\TestModules.cs" />
+		<Compile Include="..\NetVue.Core.Tests\PluginApiDispatchTests.cs" Link="Linked\PluginApiDispatchTests.cs" />
+	</ItemGroup>
+
+</Project>

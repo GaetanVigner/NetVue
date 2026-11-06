@@ -4,11 +4,15 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
+		<!-- Turns on the trimming and AOT analyzers: NetVue.Core runs inside a
+		     NativeAOT host (NetVue.Host.Tauri), so every reflection use left in
+		     it has to be a deliberate, justified fallback, not an accident. -->
+		<IsAotCompatible>true</IsAotCompatible>
 	</PropertyGroup>
 
 	<PropertyGroup>
 		<PackageId>NetVue.Core</PackageId>
-		<Version>0.9.0</Version>
+		<Version>0.10.0</Version>
 		<Description>Plugin contracts (IAppModule), loader, provider registries, and manifest/API-dispatch types shared by a NetVue host app and its plugins.</Description>
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 		<PackageOutputPath>$(MSBuildThisFileDirectory)..\..\..\artifacts\nuget</PackageOutputPath>
@@ -28,6 +32,18 @@
          through LoadAllAsync would mean real plugin assemblies on disk just
          to measure a pure in-memory sort. -->
     <InternalsVisibleTo Include="NetVue.Benchmarks" />
+    <InternalsVisibleTo Include="NetVue.Engine" />
+    <InternalsVisibleTo Include="NetVue.Engine.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The source generator ships inside this package rather than as one of
+         its own: every plugin and host referencing NetVue.Core gets it with no
+         extra reference (see NetVue.Core.Generators/NetVueGenerator.cs). Built
+         first, never linked against. -->
+    <ProjectReference Include="..\NetVue.Core.Generators\NetVue.Core.Generators.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <None Include="..\NetVue.Core.Generators\bin\$(Configuration)\netstandard2.0\NetVue.Core.Generators.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <None Include="build\NetVue.Core.props" Pack="true" PackagePath="build;buildTransitive" />
   </ItemGroup>
 
 </Project>

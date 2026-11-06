@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace NetVue.Core;
 
 /// <summary>A successfully loaded plugin: its C# module instance plus where its built Vue bundle lives on disk.</summary>
@@ -11,7 +13,18 @@ public sealed record LoadedPlugin(string FolderName, IAppModule Module, string C
 /// off this; anything that touches the outside world (InitializeAsync) has
 /// deliberately not run yet.
 /// </summary>
-public sealed record DiscoveredPlugin(string FolderName, string PluginDir, IAppModule Module);
+public sealed record DiscoveredPlugin(string FolderName, string PluginDir, IAppModule Module)
+{
+    /// <summary>
+    /// Where this plugin's built Vue bundle is, when it is not the dynamic
+    /// layout's <c>{PluginDir}/client/dist</c>. Set by
+    /// <see cref="PluginLoader.DiscoverStatic"/>, whose bundles were copied
+    /// next to the application at build time.
+    /// </summary>
+    public string? ClientDistPath { get; init; }
+
+    internal string ResolveClientDistPath() => ClientDistPath ?? Path.Combine(PluginDir, "client", "dist");
+}
 
 /// <summary>
 /// Scans a plugins directory and loads every subfolder that looks like a plugin.
@@ -84,6 +97,53 @@ public static class PluginLoader
     }
 
     /// <summary>
+    /// PASS 1 for plugins compiled into the application (see
+    /// <see cref="StaticPluginCatalog"/>): instantiates each registered module,
+    /// with the same per-plugin containment as <see cref="Discover"/> — a
+    /// constructor that throws skips that plugin, not the host.
+    ///
+    /// The result goes through <see cref="InitializeAsync"/> exactly like a
+    /// dynamic discovery's, so activation, dependency order and
+    /// InitializeAsync behave identically in both modes.
+    /// </summary>
+    /// <param name="registrations">Usually <see cref="StaticPluginCatalog.Registrations"/>.</param>
+    /// <param name="clientRoot">
+    /// The folder holding each plugin's bundle under its folder name —
+    /// <c>wwwroot/plugins</c> for an application whose build copied them there.
+    /// </param>
+    /// <param name="progress">Optional startup-overlay reporter.</param>
+    public static IReadOnlyList<DiscoveredPlugin> DiscoverStatic(
+        IEnumerable<StaticPluginRegistration> registrations, string clientRoot, StartupProgress? progress = null)
+    {
+        var list = registrations.ToList();
+        progress?.SetTotal(list.Count + 1);
+
+        var discovered = new List<DiscoveredPlugin>(list.Count);
+        foreach (var registration in list)
+        {
+            IAppModule module;
+            try
+            {
+                module = registration.Factory();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"Failed to create plugin '{registration.FolderName}': {ex.Message}");
+                progress?.Report($"{registration.FolderName}: failed to load");
+                continue;
+            }
+
+            var clientDist = Path.Combine(clientRoot, registration.FolderName);
+            discovered.Add(new DiscoveredPlugin(registration.FolderName, clientDist, module)
+            {
+                ClientDistPath = clientDist,
+            });
+        }
+
+        return discovered;
+    }
+
+    /// <summary>
     /// Every discovered plugin's activation descriptor — the plain-property
     /// read <see cref="PluginActivation.Resolve"/> needs, available straight
     /// off <see cref="Discover"/>'s result with no plugin code run beyond
@@ -129,6 +189,9 @@ public static class PluginLoader
     {
         var loaded = new List<LoadedPlugin>();
         var candidates = discovered.Select(d => (d.FolderName, d.PluginDir, d.Module)).ToList();
+        var clientDistByFolder = discovered
+            .GroupBy(d => d.FolderName, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().ResolveClientDistPath(), StringComparer.Ordinal);
 
         // Resolved from every DISCOVERED candidate, before any of them is
         // initialised. Name/RequiredPlugins/EnabledByDefault/CanBeDisabled are
@@ -173,7 +236,7 @@ public static class PluginLoader
                 // editable, and switching it back on later needs it tracked
                 // without a rescan.
                 progress?.Report($"{folderName}: désactivé");
-                loaded.Add(new LoadedPlugin(folderName, module, Path.Combine(pluginDir, "client", "dist")));
+                loaded.Add(new LoadedPlugin(folderName, module, clientDistByFolder[folderName]));
                 continue;
             }
 
@@ -189,7 +252,7 @@ public static class PluginLoader
             }
 
             progress?.Report($"Loaded {module.Name}");
-            loaded.Add(new LoadedPlugin(folderName, module, Path.Combine(pluginDir, "client", "dist")));
+            loaded.Add(new LoadedPlugin(folderName, module, clientDistByFolder[folderName]));
         }
 
         return loaded;
@@ -272,6 +335,8 @@ public static class PluginLoader
     /// the assembly is loaded. Initialising here would run children before
     /// their parents whenever the filesystem happened to list them first.
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Dynamic plugin loading is JIT-only; a NativeAOT host composes plugins statically (StaticPluginCatalog).")]
+    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "Dynamic plugin loading is JIT-only; a NativeAOT host composes plugins statically (StaticPluginCatalog).")]
     private static (IAppModule? Module, string? FailureReason) TryInstantiateModule(string pluginDir)
     {
         var binDir = Path.Combine(pluginDir, "bin");
@@ -324,6 +389,7 @@ public static class PluginLoader
         return (module, null);
     }
 
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Dynamic plugin loading is JIT-only; a NativeAOT host composes plugins statically (StaticPluginCatalog).")]
     private static IEnumerable<Type> GetLoadableTypes(System.Reflection.Assembly assembly)
     {
         try

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- Roslyn source generators, shipped inside the NetVue.Core package
+	     (analyzers/dotnet/cs) rather than as a package of their own: every
+	     project that references NetVue.Core — a plugin, a host app — gets them
+	     with no extra reference, which is what makes the generated [PluginApi]
+	     bindings and JSON registrations appear for plugins nobody touched.
+
+	     netstandard2.0 because that is what the compiler loads analyzers as. -->
+	<PropertyGroup>
+		<TargetFramework>netstandard2.0</TargetFramework>
+		<LangVersion>latest</LangVersion>
+		<Nullable>enable</Nullable>
+		<IsRoslynComponent>true</IsRoslynComponent>
+		<EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+		<IsPackable>false</IsPackable>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- 4.12: the oldest compiler a .NET 9 SDK ships, so a plugin built with
+		     either SDK can load it. -->
+		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.12.0" PrivateAssets="all" />
+	</ItemGroup>
+
+</Project>
