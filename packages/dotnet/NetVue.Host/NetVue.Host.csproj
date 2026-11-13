@@ -8,7 +8,7 @@
 
 	<PropertyGroup>
 		<PackageId>NetVue.Host</PackageId>
-		<Version>0.11.0</Version>
+		<Version>0.11.1</Version>
 		<Description>Kestrel + PhotinoEnhanced transport for a NetVue app: serves the shell, hands every other request to NetVue.Engine (plugin discovery, manifest, built-in endpoints, plugin API), opens the window.</Description>
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 		<PackageOutputPath>$(MSBuildThisFileDirectory)..\..\..\artifacts\nuget</PackageOutputPath>
@@ -47,7 +47,7 @@
 		<PackageReference Include="NetVue.Core" Version="0.10.0" />
 		<!-- Discovery, activation, manifest, built-in endpoints and the plugin API
 		     all live here now; this package is the Kestrel/Photino transport. -->
-		<PackageReference Include="NetVue.Engine" Version="0.1.0" />
+		<PackageReference Include="NetVue.Engine" Version="0.1.1" />
 	</ItemGroup>
 
 	<ItemGroup>

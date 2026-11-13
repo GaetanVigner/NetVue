@@ -288,8 +288,12 @@ jobs:
           # GitHub Release never created — and the only way out was to burn a
           # version number. Anything OTHER than an already-published version
           # is still fatal.
+          #
+          # --registry is explicit: the packages' publishConfig points at the
+          # local Verdaccio used in development (127.0.0.1:4873), and publishConfig
+          # wins over ~/.npmrc. A command-line flag wins over publishConfig.
           for f in release-assets/npm-packages/*.tgz; do
-            if ! output=$(npm publish "$f" 2>&1); then
+            if ! output=$(npm publish "$f" --registry https://npm.pkg.github.com 2>&1); then
               echo "$output"
               echo "$output" | grep -q "cannot publish over" || exit 1
               echo "already published, skipping: $f"

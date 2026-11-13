@@ -184,6 +184,7 @@ export const withDefaults = ns.withDefaults
 export const withDirectives = ns.withDirectives
 export const withKeys = ns.withKeys
 export const withMemo = ns.withMemo
+export const withModifiers = ns.withModifiers
 export const withScopeId = ns.withScopeId
 `
 

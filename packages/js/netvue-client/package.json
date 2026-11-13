@@ -1,6 +1,6 @@
 {
   "name": "@GaetanVigner/client",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": false,
   "publishConfig": {
     "registry": "http://127.0.0.1:4873",

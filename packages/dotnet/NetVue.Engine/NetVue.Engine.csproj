@@ -16,7 +16,7 @@
 
 	<PropertyGroup>
 		<PackageId>NetVue.Engine</PackageId>
-		<Version>0.1.0</Version>
+		<Version>0.1.1</Version>
 		<Description>The transport-independent core of a NetVue host: plugin discovery (from a plugins folder or compiled in), activation, the manifest, the built-in endpoints and the plugin-API router, behind one HandleAsync(request) call. NetVue.Host puts it behind Kestrel and Photino, NetVue.Host.Tauri behind a Tauri custom protocol.</Description>
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 		<PackageOutputPath>$(MSBuildThisFileDirectory)..\..\..\artifacts\nuget</PackageOutputPath>
