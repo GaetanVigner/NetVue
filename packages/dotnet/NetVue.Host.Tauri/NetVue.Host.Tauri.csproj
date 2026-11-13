@@ -10,14 +10,14 @@
 
 	<PropertyGroup>
 		<PackageId>NetVue.Host.Tauri</PackageId>
-		<Version>0.1.0</Version>
+		<Version>0.1.1</Version>
 		<Description>Runs a NetVue app inside a Tauri shell: the app and its plugins compile to one NativeAOT library that the shell loads in-process and calls through a C ABI for every netvue:// request. No Kestrel, no port, no .NET runtime to install.</Description>
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 		<PackageOutputPath>$(MSBuildThisFileDirectory)..\..\..\artifacts\nuget</PackageOutputPath>
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="NetVue.Engine" Version="0.1.0" />
+		<PackageReference Include="NetVue.Engine" Version="0.1.1" />
 	</ItemGroup>
 
 	<ItemGroup>
