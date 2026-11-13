@@ -19,7 +19,8 @@ public sealed class EngineTests : IDisposable
     private NetVueEngine CreateEngine(
         Action<INetVueRouteBuilder, IServiceProvider>? routes = null,
         IPluginActivationStore? store = null,
-        bool twoPhase = false)
+        bool twoPhase = false,
+        IReadOnlyList<StaticPluginRegistration>? plugins = null)
     {
         // The static plugin's bundle where a build would have copied it.
         var bundle = Directory.CreateDirectory(Path.Combine(_root, "wwwroot", "plugins", "NetVue.Engine.Tests.StaticPlugin"));
@@ -34,6 +35,7 @@ public sealed class EngineTests : IDisposable
             ConfigureRoutes = routes,
             ActivationStore = store,
             TwoPhaseStartup = twoPhase,
+            StaticPlugins = plugins,
         });
     }
 

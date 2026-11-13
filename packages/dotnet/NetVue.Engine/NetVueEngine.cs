@@ -409,54 +409,90 @@ public sealed class NetVueEngine
 
         foreach (var plugin in loaded)
         {
-            var active = _activation.GetValueOrDefault(plugin.Module.Name)?.IsEnabled ?? true;
-
-            // Runs regardless: a disabled plugin's services may still be what a
-            // sibling compiles against.
-            plugin.Module.ConfigureServices(_services);
-            _settingsModules[plugin.Module.Name] = plugin.Module;
-
-            if (!active)
+            // One plugin failing here — a ConfigureServices that throws, a
+            // missing dependency assembly surfacing on first use — must cost
+            // that plugin only. Before, the exception escaped to the
+            // composition's catch-all and the app came up with NO plugins at
+            // all, which is the opposite of how discovery already treats a
+            // broken plugin (skipped, reported, never fatal).
+            try
             {
-                Progress.Report($"{plugin.FolderName}: désactivé");
-                continue;
+                PublishPlugin(plugin, publishedRoot, copyBundles);
             }
-
-            _apiModules[plugin.FolderName] = plugin.Module;
-
-            foreach (var service in plugin.Module.GetBackgroundServices())
+            catch (Exception e)
             {
-                if (!_backgroundServices.Start(service))
-                {
-                    Progress.Report($"{plugin.FolderName}: service '{service.Name}' déjà démarré");
-                }
+                _apiModules.TryRemove(plugin.FolderName, out _);
+                _settingsModules.TryRemove(plugin.Module.Name, out _);
+                Console.Error.WriteLine($"[netvue] Plugin '{plugin.FolderName}' failed to compose and was skipped: {e}");
+                Progress.Report($"{plugin.FolderName}: échec, ignoré");
             }
-
-            if (!Directory.Exists(plugin.ClientDistPath))
-            {
-                Console.WriteLine($"Plugin '{plugin.Module.Name}' has no built client bundle at " +
-                    $"'{plugin.ClientDistPath}' — run its client's `npm run build` first. Skipping.");
-                continue;
-            }
-
-            var publishDir = Path.Combine(publishedRoot, plugin.FolderName);
-            if (copyBundles)
-            {
-                CopyDirectory(plugin.ClientDistPath, publishDir);
-            }
-
-            // Vite's library build names extracted CSS "style.css" — loaded
-            // separately from the JS (see PluginManifestEntry.StyleSheet).
-            var styleSheetUrl = File.Exists(Path.Combine(plugin.ClientDistPath, "style.css"))
-                ? $"/plugins/{plugin.FolderName}/style.css"
-                : null;
-
-            _manifestEntries.Add(new PluginManifestEntry(
-                plugin.Module.Name,
-                $"/plugins/{plugin.FolderName}/{plugin.Module.ClientEntryScript}",
-                plugin.Module.GetRoutes(),
-                styleSheetUrl));
         }
+    }
+
+    private void PublishPlugin(LoadedPlugin plugin, string publishedRoot, bool copyBundles)
+    {
+        var active = _activation.GetValueOrDefault(plugin.Module.Name)?.IsEnabled ?? true;
+
+        // Runs regardless: a disabled plugin's services may still be what a
+        // sibling compiles against. Staged first and only added once the
+        // whole call succeeded, so a plugin throwing half-way leaves none
+        // of its registrations behind for the others to trip over.
+        var staged = new ServiceCollection();
+        plugin.Module.ConfigureServices(staged);
+        foreach (var descriptor in staged)
+        {
+            ((IServiceCollection)_services).Add(descriptor);
+        }
+
+        _settingsModules[plugin.Module.Name] = plugin.Module;
+
+        if (!active)
+        {
+            Progress.Report($"{plugin.FolderName}: désactivé");
+            return;
+        }
+
+        _apiModules[plugin.FolderName] = plugin.Module;
+
+        foreach (var service in plugin.Module.GetBackgroundServices())
+        {
+            if (!_backgroundServices.Start(service))
+            {
+                Progress.Report($"{plugin.FolderName}: service '{service.Name}' déjà démarré");
+            }
+        }
+
+        // A backend-only plugin (no ClientEntryScript) has no bundle to
+        // publish and nothing to say about it.
+        if (string.IsNullOrEmpty(plugin.Module.ClientEntryScript))
+        {
+            return;
+        }
+
+        if (!Directory.Exists(plugin.ClientDistPath))
+        {
+            Console.WriteLine($"Plugin '{plugin.Module.Name}' has no built client bundle at " +
+                $"'{plugin.ClientDistPath}' — run its client's `npm run build` first. Skipping.");
+            return;
+        }
+
+        var publishDir = Path.Combine(publishedRoot, plugin.FolderName);
+        if (copyBundles)
+        {
+            CopyDirectory(plugin.ClientDistPath, publishDir);
+        }
+
+        // Vite's library build names extracted CSS "style.css" — loaded
+        // separately from the JS (see PluginManifestEntry.StyleSheet).
+        var styleSheetUrl = File.Exists(Path.Combine(plugin.ClientDistPath, "style.css"))
+            ? $"/plugins/{plugin.FolderName}/style.css"
+            : null;
+
+        _manifestEntries.Add(new PluginManifestEntry(
+            plugin.Module.Name,
+            $"/plugins/{plugin.FolderName}/{plugin.Module.ClientEntryScript}",
+            plugin.Module.GetRoutes(),
+            styleSheetUrl));
     }
 
     private void WriteManifest()
