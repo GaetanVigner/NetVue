@@ -12,8 +12,11 @@ fn main() {
 What it does, in order:
 
 1. Loads `MyApp.App.Tauri.dll` / `.so` / `.dylib` — the app, its plugins and
-   NetVue compiled together by NativeAOT (see `NetVue.Host.Tauri`) — from the
-   folder holding the executable, or from `NETVUE_CONTENT_ROOT` when set.
+   NetVue compiled together by NativeAOT (see `NetVue.Host.Tauri`) — from
+   `NETVUE_CONTENT_ROOT` when set, else from the folder holding the
+   executable, else from Tauri's resource folder: where a Linux `.deb` or
+   AppImage puts the bundle's resources (`usr/lib/<product>`, beside the
+   executable's `usr/bin`). That folder is the app's content root.
 2. Calls `netvue_start(contentRoot)`: the engine starts composing plugins in
    the background.
 3. Reads `netvue_window_spec()` (the app's `Window.json` plus `ConfigureWindow`)
@@ -26,6 +29,9 @@ What it does, in order:
    were writing.
 
 `NETVUE_LOG=1` prints every request and its status.
+`NETVUE_CHECK_LOAD=1` loads and starts the library, prints
+`[netvue] loaded <path>`, stops it and exits 0 before any window: a package's
+start check that needs no display.
 
 The C ABI is defined in `packages/dotnet/NetVue.Host.Tauri/NativeExports.cs`;
 `FfiRequest`/`FfiResponse` below mirror its two structs field for field.
