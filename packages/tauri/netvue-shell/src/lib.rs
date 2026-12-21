@@ -238,15 +238,31 @@ struct WindowSpec {
     top: Option<f64>,
 }
 
-/// Where the app's files live: `NETVUE_CONTENT_ROOT`, else the executable's folder.
-fn content_root() -> PathBuf {
+/// Where the app's files live: `NETVUE_CONTENT_ROOT`; else the executable's folder when it holds the app
+/// library; else Tauri's resource folder when that one does (`/usr/lib/<product>` beside a Linux package's
+/// `/usr/bin`, `<AppDir>/usr/lib/<product>` in an AppImage, where the bundler puts the resources); else the
+/// executable's folder.
+fn content_root(context: &tauri::Context<Wry>, library: &str) -> PathBuf {
     if let Some(root) = std::env::var_os("NETVUE_CONTENT_ROOT") {
         return PathBuf::from(root);
     }
-    std::env::current_exe()
+    let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf))
-        .unwrap_or_else(|| PathBuf::from("."))
+        .unwrap_or_else(|| PathBuf::from("."));
+    let resources = tauri::utils::platform::resource_dir(context.package_info(), &tauri::Env::default()).ok();
+    choose_content_root(library, exe_dir, resources)
+}
+
+/// The first of the executable's folder and the resource folder that holds `library`, else the executable's folder.
+fn choose_content_root(library: &str, exe_dir: PathBuf, resources: Option<PathBuf>) -> PathBuf {
+    if exe_dir.join(library).is_file() {
+        return exe_dir;
+    }
+    match resources {
+        Some(dir) if dir.join(library).is_file() => dir,
+        _ => exe_dir,
+    }
 }
 
 fn library_file_name(name: &str) -> String {
@@ -276,14 +292,20 @@ fn start_url() -> WebviewUrl {
 /// Runs the app. `library_name` is the NativeAOT library's name without
 /// extension — the .NET app project's assembly name.
 pub fn run(context: tauri::Context<Wry>, library_name: &str) -> ! {
-    let root = content_root();
-    let library_path = root.join(library_file_name(library_name));
+    let library_file = library_file_name(library_name);
+    let root = content_root(&context, &library_file);
+    let library_path = root.join(&library_file);
     let app = match NetVueApp::load(&library_path) {
         Ok(app) => Arc::new(app),
         Err(error) => fail(&error),
     };
     if let Err(error) = app.start(&root) {
         fail(&error);
+    }
+    if std::env::var_os("NETVUE_CHECK_LOAD").is_some() {
+        println!("[netvue] loaded {}", library_path.display());
+        app.stop();
+        std::process::exit(0);
     }
 
     let protocol_app = app.clone();
@@ -331,4 +353,61 @@ pub fn run(context: tauri::Context<Wry>, library_name: &str) -> ! {
 fn fail(message: &str) -> ! {
     eprintln!("[netvue] {message}");
     std::process::exit(1);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("netvue-shell-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("usr/bin")).unwrap();
+            std::fs::create_dir_all(dir.join("usr/lib/My App")).unwrap();
+            TempDir(dir)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn the_executables_folder_wins_when_it_holds_the_library() {
+        let t = TempDir::new("exe");
+        let (bin, lib) = (t.0.join("usr/bin"), t.0.join("usr/lib/My App"));
+        std::fs::write(bin.join("App.so"), b"").unwrap();
+        std::fs::write(lib.join("App.so"), b"").unwrap();
+        assert_eq!(choose_content_root("App.so", bin.clone(), Some(lib)), bin);
+    }
+
+    #[test]
+    fn a_linux_package_finds_it_in_the_resource_folder() {
+        let t = TempDir::new("resources");
+        let (bin, lib) = (t.0.join("usr/bin"), t.0.join("usr/lib/My App"));
+        std::fs::write(lib.join("App.so"), b"").unwrap();
+        assert_eq!(choose_content_root("App.so", bin, Some(lib.clone())), lib);
+    }
+
+    #[test]
+    fn without_the_library_anywhere_the_executables_folder_is_kept() {
+        let t = TempDir::new("none");
+        let (bin, lib) = (t.0.join("usr/bin"), t.0.join("usr/lib/My App"));
+        assert_eq!(choose_content_root("App.so", bin.clone(), Some(lib)), bin);
+        assert_eq!(choose_content_root("App.so", bin.clone(), None), bin);
+    }
+
+    #[test]
+    fn a_folder_named_like_the_library_is_not_it() {
+        let t = TempDir::new("dir");
+        let (bin, lib) = (t.0.join("usr/bin"), t.0.join("usr/lib/My App"));
+        std::fs::create_dir_all(bin.join("App.so")).unwrap();
+        std::fs::write(lib.join("App.so"), b"").unwrap();
+        assert_eq!(choose_content_root("App.so", bin, Some(lib.clone())), lib);
+    }
 }
