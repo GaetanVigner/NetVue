@@ -154,3 +154,24 @@ public sealed record BackgroundServiceReport(string Name, string State, string L
     public static BackgroundServiceReport From(BackgroundServiceStatus status) =>
         new(status.Name, status.State.ToString(), status.LastError, status.FailureCount);
 }
+
+/// <summary>
+/// A background service built when it starts, from the FINAL container of
+/// the composition — not when the module declares it. A module's
+/// <see cref="IAppModule.GetBackgroundServices"/> is called before the
+/// container exists; a module whose loop needs its own registered services
+/// returns one of these with the swappable provider it received in
+/// <see cref="IAppModule.UseServices"/>:
+/// <code>
+/// public IReadOnlyList&lt;IBackgroundService&gt; GetBackgroundServices() =>
+///     [new DeferredBackgroundService("catalog.cache", () => _services!.GetRequiredService&lt;CatalogCache&gt;())];
+/// </code>
+/// The runner starts services after the final container is swapped in, so
+/// the factory runs against a complete composition.
+/// </summary>
+public sealed class DeferredBackgroundService(string name, Func<IBackgroundService> factory) : IBackgroundService
+{
+    public string Name => name;
+
+    public Task RunAsync(CancellationToken cancellationToken) => factory().RunAsync(cancellationToken);
+}

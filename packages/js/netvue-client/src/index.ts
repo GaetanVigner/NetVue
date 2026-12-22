@@ -1,22 +1,36 @@
 import { createApp, reactive, type App, type Component } from 'vue'
 import type { Router } from 'vue-router'
 import { loadPlugins } from './loader.js'
-import { waitForStartup, requestLaunch, type StartupStatus } from './startup/waitForStartup.js'
+import { waitForStartup, type StartupStatus } from './startup/waitForStartup.js'
 import { StartupOverlay } from './startup/StartupOverlay.js'
-import { BootShell } from './startup/BootShell.js'
+import { connectServerEvents, watchLifecycle } from './serverEvents.js'
 
 export { registerExtension, overrideComponent, getExtensions, resolveComponent } from './registry.js'
 export { createPluginHost } from './host.js'
 export { loadPlugins } from './loader.js'
-export { waitForStartup, requestLaunch, type StartupStatus } from './startup/waitForStartup.js'
+export { waitForStartup, type StartupStatus } from './startup/waitForStartup.js'
 export { StartupOverlay } from './startup/StartupOverlay.js'
-export { BootShell } from './startup/BootShell.js'
 export { ExtensionPoint } from './components/ExtensionPoint.js'
 export { CardList } from './components/CardList.js'
 export { registerMenuEntry, getMenu } from './menu.js'
 export { registerCard, getCards } from './cards.js'
 export { registerEventHook, runEvent } from './events.js'
 export { openModal, closeModal, ModalHost } from './modal.js'
+export {
+  connectServerEvents,
+  disconnectServerEvents,
+  onServerEvent,
+  useServerEvents,
+  watchLifecycle,
+  fetchLifecycle,
+  requestReload,
+  LifecycleEvents,
+  type ServerEvent,
+  type ServerEventHandler,
+  type ServerEventSource,
+  type LifecycleReport,
+  type ReloadResult,
+} from './serverEvents.js'
 // Re-exported so an app building its own menu/card-grid UI doesn't need a
 // direct dependency on @gaetanvigner/plugin-sdk just for these shapes.
 export type { MenuEntry, MenuAction, CardEntry, EventHandler } from '@gaetanvigner/plugin-sdk'
@@ -32,73 +46,48 @@ export interface NetVueClientOptions {
   rootComponent: Component
   /** Wire up app-specific plugins here — pinia, the router, a UI library, etc. */
   mount: (app: App) => void
-  /** Replaces the default StartupOverlay shown while plugins load. */
+  /** Replaces the default StartupOverlay shown while the host composes. Receives the reactive `status` prop. */
   loadingComponent?: Component
   /**
-   * Shown instead of the loading overlay while `StartupStatus.awaitingLaunch`
-   * is true — i.e. only for a host with `NetVueHostOptions.TwoPhaseStartup`
-   * set, and only once its pre-launch discovery has actually finished.
-   * Receives the same reactive `status` prop the loading component does, so
-   * it can read plugin-related detail off it if useful; it decides for
-   * itself when to call `requestLaunch()` (a settings/activation screen with
-   * a "Launch" button is the expected shape, but nothing here requires that).
-   *
-   * Left unset on purpose is a real, working choice, not an oversight: a
-   * two-phase host with no `preLaunchComponent` calls `requestLaunch()`
-   * itself the moment `awaitingLaunch` is observed, so the app still skips
-   * loading its own data before the window opens (the whole point of
-   * `TwoPhaseStartup`) without forcing every such app to show an operator
-   * screen it may not want.
-   */
-  preLaunchComponent?: Component
-  /**
-   * Wire up whatever `preLaunchComponent` itself needs — a UI library, most
-   * likely, if it is built from the same components as the app's own
-   * settings screen — onto the SEPARATE app instance that hosts the boot
-   * sequence. Mirrors `mount`, but for that instance rather than the real
-   * one: `preLaunchComponent` (and the default StartupOverlay, which needs
-   * nothing) render inside `bootApp`, not inside whatever `mount` builds,
-   * and the two are never merged. Skipped entirely when nothing is needed —
-   * the default StartupOverlay has no dependency to wire up.
+   * Wire up whatever `loadingComponent` itself needs — a UI library, most
+   * likely — onto the SEPARATE app instance that hosts the boot sequence.
+   * Mirrors `mount`, but for that instance rather than the real one. Skipped
+   * entirely when nothing is needed: the default StartupOverlay has no
+   * dependency to wire up.
    */
   mountBoot?: (app: App) => void
   /** Extra globals (beyond vue/vue-router) dynamically-loaded plugins should be able to read off window — a UI library's runtime, for instance. */
   extraGlobals?: Record<string, unknown>
+  /**
+   * Whether to open the server-to-client channel and reload the page when
+   * the host announces a reload (`lifecycle.reloading`). Defaults to true;
+   * an app that handles the channel itself sets false and calls
+   * `connectServerEvents`/`watchLifecycle` on its own terms.
+   */
+  serverEvents?: boolean
 }
 
 /**
  * Runs a NetVue host app's client-side bootstrap sequence: shows a loading
- * screen immediately (the manifest plugin discovery writes isn't ready
- * yet), polls NetVue.Host's "/startup-status" until it's done — pausing on
- * `preLaunchComponent` instead, if one was supplied, for as long as the host
- * reports `awaitingLaunch` — lets every plugin register its routes/UI
- * extensions before the router resolves the initial URL, then swaps in the
- * real app.
+ * screen immediately (the manifest the host writes isn't ready yet), polls
+ * NetVue.Host's "/startup-status" until it's done, lets every plugin register
+ * its routes/UI extensions before the router resolves the initial URL, then
+ * swaps in the real app and opens the server-to-client channel.
+ *
+ * On a hot reload the host resets its startup status and publishes
+ * `lifecycle.reloading`; `watchLifecycle` reloads the page, which runs this
+ * sequence again against the new composition. That is the whole client side
+ * of a reload.
  */
 export async function createNetVueClient(options: NetVueClientOptions): Promise<void> {
   const status = reactive<StartupStatus>({ message: 'Starting…', completed: 0, total: 1, done: false })
 
-  const bootApp = createApp(BootShell, {
-    status,
-    loadingComponent: options.loadingComponent ?? StartupOverlay,
-    preLaunchComponent: options.preLaunchComponent,
-  })
+  const bootApp = createApp(options.loadingComponent ?? StartupOverlay, { status })
   options.mountBoot?.(bootApp)
   bootApp.mount('#app')
 
-  // Set once launch has been asked for — by the pre-launch screen calling
-  // requestLaunch() itself, or by the fallback below — so a status snapshot
-  // that still reads awaitingLaunch (the host hasn't processed POST /launch
-  // yet; see NetVueHost's own doc comment on why that's fire-and-forget from
-  // the client's point of view) doesn't trigger a second call on every poll.
-  let launchRequested = false
-
   await waitForStartup((next) => {
     Object.assign(status, next)
-    if (status.awaitingLaunch && !options.preLaunchComponent && !launchRequested) {
-      launchRequested = true
-      void requestLaunch()
-    }
   })
   await loadPlugins(options.router, options.extraGlobals)
 
@@ -106,4 +95,9 @@ export async function createNetVueClient(options: NetVueClientOptions): Promise<
 
   const app = createApp(options.rootComponent)
   options.mount(app)
+
+  if (options.serverEvents ?? true) {
+    connectServerEvents()
+    watchLifecycle()
+  }
 }

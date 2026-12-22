@@ -47,6 +47,45 @@ then run `npm run dev` inside `NetVueApp.Client` alongside
 auto-detecting Debug config and expecting a Vite dev server to already be
 running would break plain `dotnet run` if you hadn't separately started one.)
 
+## Lifecycle: hot reload, safe mode, server events
+
+The host composes the application once at boot — the app's own services
+(`ConfigureServices`), every active plugin, the manifest — and can do it
+again without the process, the window or the HTTP server closing:
+
+- **`IAppLifecycle`** (NetVue.Core) is registered in the container. An app
+  endpoint resolves it and calls `ReloadAsync(reason)`; the shell can call
+  `POST /lifecycle/reload` directly (`requestReload()` in
+  `@gaetanvigner/client`). `GET /lifecycle` reports state, generation and
+  the last reload's reason.
+- **What a reload does, in order:** stops every background service,
+  disposes each plugin module (`IAsyncDisposable`/`IDisposable` if
+  implemented), empties the provider registries and the event bus, drops
+  the service container, unloads every plugin's `AssemblyLoadContext`, then
+  runs the whole composition again and rewrites `manifest.json`. The shell
+  reloads its page when `lifecycle.reloading` arrives (`watchLifecycle`),
+  waits on the startup overlay, and comes back on the new composition.
+- **`ConfigureServices` runs once per composition**, against a fresh
+  collection. It must not capture process state; what has to survive a
+  reload is created before `NetVueHost.Run` and registered as an instance.
+  Background services built from the container go in
+  `BackgroundServicesFactory`, called per composition.
+- **`ReloadGuard`** is the app's veto (`() => "A payment is in progress."`
+  or null) — the host knows nothing about transactions.
+- **Safe mode** (`--safe-mode`, `NETVUE_SAFE_MODE=1`, or
+  `NetVueHostOptions.SafeMode = true`) composes without initialising any
+  plugin, so an operator can fix a configuration from the app's own
+  settings screen, then reload. The host also falls back to it on its own
+  when a composition throws.
+- **Server events:** `GET /events` is a Server-Sent Events stream of every
+  `AppEventBus` publish (filterable with `ForwardEventToClient`). In the
+  shell: `onServerEvent(name, handler)` / `useServerEvents(...)`; in a
+  plugin bundle: `host.onServerEvent(...)`. No polling needed for anything
+  the server learns on its own.
+- **Headless:** `NetVueHost.StartHeadlessAsync(options)` is the same host
+  without a window, for integration tests — `PluginsRoot` and `WebRoot`
+  point it at temporary folders.
+
 ## Window configuration
 
 `Window.json` (next to `Program.cs`, copied to the output directory
@@ -276,3 +315,17 @@ includes it in the manifest when present; `@gaetanvigner/client`'s loader inject
 a `<link>` for it before importing the plugin's JS. Nothing to do on your end
 unless you're touching the loader itself — this is just why a plugin's
 styles show up without an explicit CSS import anywhere in the shell.
+
+## Compile-time modules
+
+`NetVueHostOptions.Modules` takes `IAppModule` instances linked into the
+host. They run through the same composition as the plugins found in
+`plugins/` (order, activation, settings, health, dispatch, background
+services, dispose) and compose first, so a plugin may require one. They
+have no load context and no bundle of their own — their screens are part
+of the shell's build — and they may map minimal-API endpoints by also
+implementing `IEndpointModule` (mapped once, 404 while switched off). A
+module whose loop needs its own services returns a
+`DeferredBackgroundService`, built against the final container when it
+starts. Use them for what defines a product edition; keep `plugins/` for
+what varies by site.

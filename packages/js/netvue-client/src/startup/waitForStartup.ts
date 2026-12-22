@@ -3,28 +3,6 @@ export interface StartupStatus {
   completed: number
   total: number
   done: boolean
-  /**
-   * True once pre-launch discovery has finished and the host is waiting for
-   * `POST /launch` before doing anything else — see NetVue.Host's
-   * `NetVueHostOptions.TwoPhaseStartup` and NetVue.Core's
-   * `StartupProgress.MarkAwaitingLaunch`. Undefined/falsy for an ordinary
-   * single-phase host, which never sets it — existing code that only reads
-   * `done` keeps working exactly as before. See `createNetVueClient`'s
-   * `preLaunchComponent` option for what actually reacts to this.
-   */
-  awaitingLaunch?: boolean
-}
-
-/**
- * Tells a `TwoPhaseStartup` host to leave its pre-launch phase and finish
- * booting for real — the framework-side counterpart of
- * `StartupStatus.awaitingLaunch`. Safe to call against an ordinary
- * single-phase host too: there is no `/launch` route mapped there, so this
- * just gets a 404 back, which callers of this helper have no reason to
- * treat specially (see `createNetVueClient`'s auto-launch fallback).
- */
-export async function requestLaunch(): Promise<void> {
-  await fetch('/launch', { method: 'POST' })
 }
 
 // Adaptive rather than a flat 150 ms.
@@ -48,6 +26,9 @@ const BACKOFF = 1.6
  * calling onUpdate with each snapshot so the caller can render progress. See
  * NetVue.Core's StartupProgress and the progress.Report(...) calls in
  * NetVue.Host for where these messages come from.
+ *
+ * Also what a page reloaded by a hot reload runs first: the host reset its
+ * status before announcing the reload, so this waits out the new composition.
  */
 export async function waitForStartup(onUpdate: (status: StartupStatus) => void): Promise<void> {
   let interval = FIRST_INTERVAL_MS

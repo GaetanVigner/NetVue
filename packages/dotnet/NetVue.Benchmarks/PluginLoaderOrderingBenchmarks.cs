@@ -24,7 +24,7 @@ public class PluginLoaderOrderingBenchmarks
     [Params(10, 100)]
     public int PluginCount { get; set; }
 
-    private List<(string FolderName, string PluginDir, IAppModule Module)> _candidates = null!;
+    private List<DiscoveredPlugin> _candidates = null!;
 
     [GlobalSetup]
     public void Setup()
@@ -32,12 +32,12 @@ public class PluginLoaderOrderingBenchmarks
         // A chain of parent -> child -> grandchild ... : the worst case for a
         // depth-first walk, since resolving the last plugin recurses through
         // every plugin before it.
-        _candidates = new List<(string, string, IAppModule)>(PluginCount);
+        _candidates = new List<DiscoveredPlugin>(PluginCount);
         for (var i = 0; i < PluginCount; i++)
         {
             var required = i == 0 ? [] : new[] { $"Plugin{i - 1}" };
             var module = new FakeModule($"Plugin{i}", required);
-            _candidates.Add((module.Name, $"/plugins/{module.Name}", module));
+            _candidates.Add(new DiscoveredPlugin(module.Name, $"/plugins/{module.Name}", module));
         }
 
         // Filesystem order is alphabetical, not dependency order, so shuffle

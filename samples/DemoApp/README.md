@@ -37,6 +37,12 @@
 >   opened with no route at all, and two handlers on the same event running
 >   in priority order live in the browser. See "Menu, cards, modals, and
 >   event hooks" below.
+> - **The host's hot reload, from a plugin** — `Showcase` also registers a
+>   `Host → Reload the host` menu command that `POST`s `/lifecycle/reload`:
+>   watch the startup overlay come back while every plugin is disposed,
+>   unloaded and composed again, with the process and the window untouched.
+>   It logs `lifecycle.state` events it receives through
+>   `host.onServerEvent(...)`, the server-to-client channel.
 > - **Real front + server logic per module** — `WeatherCard.vue` /
 >   `CalculatorCard.vue` are ordinary front-end forms (PrimeVue `InputText`,
 >   `InputNumber`, `SelectButton`); both call their own plugin's backend via

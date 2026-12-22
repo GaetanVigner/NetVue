@@ -50,6 +50,13 @@ public sealed class AppEventBus
     private readonly Dictionary<string, List<AppEventHandler>> _handlers =
         new(StringComparer.OrdinalIgnoreCase);
 
+    // Subscribers to EVERY event, whatever its name. Kept apart from the
+    // per-name lists so a wildcard subscriber is not re-added under each
+    // name as it appears. The one consumer today is the host's server→client
+    // channel, which forwards events to the Vue shell without knowing their
+    // names in advance.
+    private readonly List<AppEventHandler> _wildcard = [];
+
     /// <summary>
     /// Reacts to every future publish of <paramref name="eventName"/>.
     ///
@@ -80,6 +87,42 @@ public sealed class AppEventBus
     }
 
     /// <summary>
+    /// Reacts to every future publish, whatever the event's name.
+    ///
+    /// For infrastructure, not for plugins: a plugin knows which events it
+    /// cares about and names them. The host uses this to relay events to the
+    /// client, where the choice of what to forward is made once, by the
+    /// application, rather than by subscribing to each name as it is invented.
+    /// </summary>
+    public IDisposable SubscribeAll(AppEventHandler handler)
+    {
+        lock (_gate)
+        {
+            _wildcard.Add(handler);
+        }
+
+        return new WildcardSubscription(this, handler);
+    }
+
+    /// <summary>
+    /// Drops every subscriber, named and wildcard.
+    ///
+    /// The host calls this while reloading: the subscribers registered so far
+    /// belong to plugin instances that are being disposed and to a container
+    /// that is being rebuilt, and the next discovery subscribes their
+    /// replacements. Nothing else should call it — an application that empties
+    /// the bus in service silently stops every reaction to every sale.
+    /// </summary>
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            _handlers.Clear();
+            _wildcard.Clear();
+        }
+    }
+
+    /// <summary>
     /// Runs every current subscriber to <paramref name="eventName"/>,
     /// concurrently, and waits for all of them to be GIVEN the event.
     ///
@@ -104,12 +147,13 @@ public sealed class AppEventBus
         List<AppEventHandler> snapshot;
         lock (_gate)
         {
-            if (!_handlers.TryGetValue(eventName, out var list) || list.Count == 0)
+            var named = _handlers.GetValueOrDefault(eventName);
+            if ((named is null || named.Count == 0) && _wildcard.Count == 0)
             {
                 return;
             }
 
-            snapshot = [.. list];
+            snapshot = named is null ? [.. _wildcard] : [.. named, .. _wildcard];
         }
 
         var appEvent = new AppEvent(eventName, payload, DateTimeOffset.UtcNow);
@@ -138,12 +182,25 @@ public sealed class AppEventBus
     /// </summary>
     public event Action<string, Exception>? HandlerFailed;
 
-    /// <summary>Used only by tests that need a clean bus — production code has no reason to ever call this on the shared Instance.</summary>
-    internal void ClearAllSubscriptionsForTests()
+    /// <summary>Kept for the existing tests; the same thing as <see cref="Clear"/>.</summary>
+    internal void ClearAllSubscriptionsForTests() => Clear();
+
+    private sealed class WildcardSubscription(AppEventBus bus, AppEventHandler handler) : IDisposable
     {
-        lock (_gate)
+        private bool _disposed;
+
+        public void Dispose()
         {
-            _handlers.Clear();
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            lock (bus._gate)
+            {
+                bus._wildcard.Remove(handler);
+            }
         }
     }
 

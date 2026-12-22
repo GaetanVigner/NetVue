@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { waitForStartup, requestLaunch, type StartupStatus } from './waitForStartup.js'
+import { waitForStartup, type StartupStatus } from './waitForStartup.js'
 
 function jsonResponse(body: unknown, ok = true): Response {
   return { ok, json: () => Promise.resolve(body) } as Response
@@ -83,20 +83,5 @@ describe('waitForStartup', () => {
     await donePromise
 
     expect(updates).toEqual([{ message: 'Ready', completed: 1, total: 1, done: true }])
-  })
-})
-
-describe('requestLaunch', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  it('POSTs to /launch', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({}))
-    vi.stubGlobal('fetch', fetchMock)
-
-    await requestLaunch()
-
-    expect(fetchMock).toHaveBeenCalledWith('/launch', { method: 'POST' })
   })
 })

@@ -46,6 +46,36 @@ export default function register(host: PluginHost): void {
     action: { type: 'route', path: '/showcase/events' },
   })
 
+  // The host's hot reload, driven from a plugin: POST /lifecycle/reload asks
+  // the host to tear every plugin down and compose again. The host then
+  // publishes `lifecycle.reloading` on its server-to-client channel and the
+  // shell reloads the page (see @gaetanvigner/client's watchLifecycle) — so
+  // nothing here needs to reload anything itself. A 409 carries the app's
+  // own reason when its ReloadGuard refuses (none is set in this demo).
+  host.registerMenuEntry({
+    id: 'showcase-reload',
+    category: 'Host',
+    label: 'Reload the host',
+    priority: 0,
+    action: {
+      type: 'command',
+      run: () => {
+        void fetch('/lifecycle/reload', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ reason: 'Showcase menu' }),
+        })
+      },
+    },
+  })
+
+  // The same channel, read from a plugin: every event the .NET side
+  // publishes on AppEventBus reaches here, named. Logged rather than drawn,
+  // since this plugin's job is to show the mechanisms.
+  host.onServerEvent('lifecycle.state', (event) => {
+    console.info('[Showcase] host lifecycle →', event.payload)
+  })
+
   // Two handlers on the same event, different priorities — see
   // EventHookDemoPage.vue for what triggers this and how the order shows up.
   host.registerEventHook<{ name: string }, string[]>(

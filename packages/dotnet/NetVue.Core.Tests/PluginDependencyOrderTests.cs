@@ -12,8 +12,8 @@ namespace NetVue.Core.Tests;
 /// </summary>
 public class PluginDependencyOrderTests
 {
-    private static List<(string, string, IAppModule)> Candidates(params IAppModule[] modules) =>
-        [.. modules.Select(m => (m.Name, $"/plugins/{m.Name}", m))];
+    private static List<DiscoveredPlugin> Candidates(params IAppModule[] modules) =>
+        [.. modules.Select(m => new DiscoveredPlugin(m.Name, $"/plugins/{m.Name}", m))];
 
     private static List<string> Order(params IAppModule[] modules) =>
         [.. PluginLoader.OrderByDependency(Candidates(modules)).Select(c => c.Module.Name)];

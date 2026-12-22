@@ -7,6 +7,7 @@ import { registerMenuEntry } from './menu.js'
 import { registerCard, getCards } from './cards.js'
 import { registerEventHook, runEvent } from './events.js'
 import { openModal, closeModal } from './modal.js'
+import { onServerEvent } from './serverEvents.js'
 
 // Plugin bundles are built as standalone ES modules that mark "vue" and
 // "vue-router" as external and resolve them from these globals (see
@@ -46,5 +47,6 @@ export function createPluginHost(router: Router, extraGlobals?: Record<string, u
     runEvent,
     openModal,
     closeModal,
+    onServerEvent,
   }
 }

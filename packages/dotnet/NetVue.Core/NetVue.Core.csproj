@@ -8,7 +8,7 @@
 
 	<PropertyGroup>
 		<PackageId>NetVue.Core</PackageId>
-		<Version>0.9.0</Version>
+		<Version>0.11.0</Version>
 		<Description>Plugin contracts (IAppModule), loader, provider registries, and manifest/API-dispatch types shared by a NetVue host app and its plugins.</Description>
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 		<PackageOutputPath>$(MSBuildThisFileDirectory)..\..\..\artifacts\nuget</PackageOutputPath>
@@ -16,6 +16,11 @@
 
 	<ItemGroup>
 		<PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="9.0.0" />
+		<!-- IEndpointModule maps minimal-API endpoints: the one contract here that
+		     names an ASP.NET Core type. Flows to every consumer of the package,
+		     which is fine — a NetVue host IS an ASP.NET Core server and every
+		     plugin runs inside it. -->
+		<FrameworkReference Include="Microsoft.AspNetCore.App" />
 	</ItemGroup>
 
   <ItemGroup>
