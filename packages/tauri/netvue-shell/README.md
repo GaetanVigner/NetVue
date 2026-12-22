@@ -28,6 +28,9 @@ What it does, in order:
    gamescope, where it has the whole screen).
 4. Hands every request on that protocol to `netvue_handle` on a worker thread:
    the engine's routes, then the app's static files, then 404.
+   One path is the shell's own: `POST /__netvue/window/fullscreen/on` (or `/off`)
+   makes the window itself full screen, and answers 204. No user gesture needed,
+   and Escape does not leave it, unlike the page's Fullscreen API.
 5. Calls `netvue_stop()` on exit, so background services finish what they
    were writing.
 
