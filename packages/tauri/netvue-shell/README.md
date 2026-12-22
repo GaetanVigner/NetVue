@@ -23,6 +23,9 @@ What it does, in order:
    and opens the window on `netvue://localhost/index.html` — served as
    `http://netvue.localhost/` on Windows and Android, where the WebView needs
    an http(s) origin.
+   The size is a wish: the window opens no larger than what the smallest connected
+   screen leaves beside a title bar and a taskbar (not in fullscreen, nor under
+   gamescope, where it has the whole screen).
 4. Hands every request on that protocol to `netvue_handle` on a worker thread:
    the engine's routes, then the app's static files, then 404.
 5. Calls `netvue_stop()` on exit, so background services finish what they

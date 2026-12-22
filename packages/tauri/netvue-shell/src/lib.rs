@@ -289,6 +289,46 @@ fn start_url() -> WebviewUrl {
     WebviewUrl::CustomProtocol(url.parse().expect("valid start URL"))
 }
 
+/// A connected screen, in logical pixels: its whole size, and the part the desktop leaves to windows.
+struct Screen {
+    size: (f64, f64),
+    work_area: (f64, f64),
+}
+
+/// Room for a window's title bar, and for a taskbar the desktop does not tell about.
+const TITLE_BAR: f64 = 40.0;
+const TASKBAR: f64 = 48.0;
+
+/// The connected screens; none when the system does not say (the window then keeps the size it asked for).
+fn screens(app: &tauri::App<Wry>) -> Vec<Screen> {
+    let monitors = app.available_monitors().unwrap_or_default();
+    monitors
+        .iter()
+        .map(|monitor| {
+            let scale = monitor.scale_factor();
+            let size = monitor.size().to_logical::<f64>(scale);
+            let work = monitor.work_area().size.to_logical::<f64>(scale);
+            Screen { size: (size.width, size.height), work_area: (work.width, work.height) }
+        })
+        .collect()
+}
+
+/// The size a window opens at: the one asked for, no larger than what fits on the smallest screen. The smallest,
+/// because a Wayland desktop picks the window's screen itself and does not say which one beforehand. Wayland does
+/// not report taskbars either: a work area as large as its screen leaves room for one.
+fn fit_to_screens(asked: (f64, f64), screens: &[Screen], title_bar: bool) -> (f64, f64) {
+    screens.iter().filter(|s| s.work_area.0 > 0.0 && s.work_area.1 > 0.0).fold(asked, |(width, height), screen| {
+        let taskbar = if screen.work_area.1 >= screen.size.1 { TASKBAR } else { 0.0 };
+        let title = if title_bar { TITLE_BAR } else { 0.0 };
+        (width.min(screen.work_area.0), height.min(screen.work_area.1 - taskbar - title))
+    })
+}
+
+/// Under gamescope (Steam's Gaming Mode) a window has the whole screen: no taskbar, no title bar.
+fn in_gamescope() -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| desktop.eq_ignore_ascii_case("gamescope"))
+}
+
 /// Runs the app. `library_name` is the NativeAOT library's name without
 /// extension — the .NET app project's assembly name.
 pub fn run(context: tauri::Context<Wry>, library_name: &str) -> ! {
@@ -320,9 +360,15 @@ pub fn run(context: tauri::Context<Wry>, library_name: &str) -> ! {
         })
         .setup(move |handle| {
             let spec = setup_app.window_spec();
+            let (width, height) = (spec.width.unwrap_or(1024.0), spec.height.unwrap_or(720.0));
+            let (width, height) = if spec.fullscreen || in_gamescope() {
+                (width, height)
+            } else {
+                fit_to_screens((width, height), &screens(handle), !spec.chromeless)
+            };
             let mut window = WebviewWindowBuilder::new(handle, "main", start_url())
                 .title(spec.title.as_deref().unwrap_or("NetVue App"))
-                .inner_size(spec.width.unwrap_or(1024.0), spec.height.unwrap_or(720.0))
+                .inner_size(width, height)
                 .resizable(spec.resizable.unwrap_or(true))
                 .fullscreen(spec.fullscreen)
                 .decorations(!spec.chromeless)
@@ -400,6 +446,33 @@ mod tests {
         let (bin, lib) = (t.0.join("usr/bin"), t.0.join("usr/lib/My App"));
         assert_eq!(choose_content_root("App.so", bin.clone(), Some(lib)), bin);
         assert_eq!(choose_content_root("App.so", bin.clone(), None), bin);
+    }
+
+    fn screen(size: (f64, f64), work_area: (f64, f64)) -> Screen {
+        Screen { size, work_area }
+    }
+
+    #[test]
+    fn a_window_that_fits_keeps_its_size() {
+        let screens = [screen((2560.0, 1440.0), (2560.0, 1392.0)), screen((1920.0, 1080.0), (1920.0, 1032.0))];
+        assert_eq!(fit_to_screens((1280.0, 800.0), &screens, true), (1280.0, 800.0));
+        assert_eq!(fit_to_screens((1280.0, 800.0), &[], true), (1280.0, 800.0));
+    }
+
+    #[test]
+    fn a_window_as_large_as_the_screen_leaves_room_for_the_taskbar_and_title_bar() {
+        // A Steam Deck's own screen beside a larger one, on Wayland: no taskbar reported.
+        let deck = screen((1280.0, 800.0), (1280.0, 800.0));
+        let tv = screen((1920.0, 1080.0), (1920.0, 1080.0));
+        assert_eq!(fit_to_screens((1280.0, 800.0), &[tv, deck], true), (1280.0, 712.0));
+    }
+
+    #[test]
+    fn a_reported_taskbar_is_counted_once_and_a_scaled_screen_is_smaller() {
+        let reported = screen((1280.0, 800.0), (1280.0, 756.0));
+        assert_eq!(fit_to_screens((1280.0, 800.0), &[reported], true), (1280.0, 716.0));
+        let scaled = screen((1024.0, 640.0), (1024.0, 596.0));
+        assert_eq!(fit_to_screens((1280.0, 800.0), &[scaled], false), (1024.0, 596.0));
     }
 
     #[test]
