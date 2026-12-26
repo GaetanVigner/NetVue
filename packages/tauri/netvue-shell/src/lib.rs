@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 use tauri::http::{Request, Response};
-use tauri::{RunEvent, WebviewUrl, WebviewWindowBuilder, Wry};
+use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Wry};
 
 /// Mirrors `NetVueFfiRequest` (NetVue.Host.Tauri/NativeExports.cs).
 #[repr(C)]
@@ -329,6 +329,25 @@ fn in_gamescope() -> bool {
     std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| desktop.eq_ignore_ascii_case("gamescope"))
 }
 
+/// The shell's own endpoint for the page: `POST /__netvue/window/fullscreen/on` (or `/off`) makes the window itself
+/// full screen. Unlike the page's Fullscreen API it needs no user gesture, and Escape does not leave it (WebKitGTK
+/// takes that key for itself while a page is full screen).
+const FULLSCREEN_ENDPOINT: &str = "/__netvue/window/fullscreen/";
+
+/// What a request to [`FULLSCREEN_ENDPOINT`] asks for; `None` for any other request.
+fn fullscreen_request(method: &str, path: &str) -> Option<bool> {
+    match (method, path.strip_prefix(FULLSCREEN_ENDPOINT)?) {
+        ("POST", "on") => Some(true),
+        ("POST", "off") => Some(false),
+        _ => None,
+    }
+}
+
+fn set_fullscreen(app: &tauri::AppHandle<Wry>, on: bool) -> Response<Vec<u8>> {
+    let done = app.get_webview_window("main").is_some_and(|window| window.set_fullscreen(on).is_ok());
+    Response::builder().status(if done { 204 } else { 500 }).body(Vec::new()).unwrap()
+}
+
 /// Runs the app. `library_name` is the NativeAOT library's name without
 /// extension — the .NET app project's assembly name.
 pub fn run(context: tauri::Context<Wry>, library_name: &str) -> ! {
@@ -353,7 +372,12 @@ pub fn run(context: tauri::Context<Wry>, library_name: &str) -> ! {
     let exit_app = app.clone();
 
     let built = tauri::Builder::default()
-        .register_asynchronous_uri_scheme_protocol("netvue", move |_ctx, request, responder| {
+        .register_asynchronous_uri_scheme_protocol("netvue", move |ctx, request, responder| {
+            if let Some(on) = fullscreen_request(request.method().as_str(), request.uri().path()) {
+                let handle = ctx.app_handle().clone();
+                std::thread::spawn(move || responder.respond(set_fullscreen(&handle, on)));
+                return;
+            }
             // Off the WebView's thread: a plugin endpoint may take its time.
             let app = protocol_app.clone();
             std::thread::spawn(move || responder.respond(app.handle(&request)));
@@ -446,6 +470,15 @@ mod tests {
         let (bin, lib) = (t.0.join("usr/bin"), t.0.join("usr/lib/My App"));
         assert_eq!(choose_content_root("App.so", bin.clone(), Some(lib)), bin);
         assert_eq!(choose_content_root("App.so", bin.clone(), None), bin);
+    }
+
+    #[test]
+    fn only_a_post_to_its_endpoint_changes_full_screen() {
+        assert_eq!(fullscreen_request("POST", "/__netvue/window/fullscreen/on"), Some(true));
+        assert_eq!(fullscreen_request("POST", "/__netvue/window/fullscreen/off"), Some(false));
+        assert_eq!(fullscreen_request("GET", "/__netvue/window/fullscreen/on"), None);
+        assert_eq!(fullscreen_request("POST", "/__netvue/window/fullscreen/"), None);
+        assert_eq!(fullscreen_request("POST", "/api/launcher/options"), None);
     }
 
     fn screen(size: (f64, f64), work_area: (f64, f64)) -> Screen {
